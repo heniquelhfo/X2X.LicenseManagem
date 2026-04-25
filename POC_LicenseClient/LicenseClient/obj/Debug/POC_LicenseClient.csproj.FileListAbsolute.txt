@@ -1,0 +1,3 @@
+C:\wamp64\www\site\LicenseManager\POC_LicenseClient\LicenseClient\obj\Debug\POC_LicenseClient.csproj.AssemblyReference.cache
+C:\wamp64\www\site\LicenseManager\POC_LicenseClient\LicenseClient\obj\Debug\POC_LicenseClient.Form1.resources
+C:\wamp64\www\site\LicenseManager\POC_LicenseClient\LicenseClient\obj\Debug\POC_LicenseClient.csproj.GenerateResource.cache

@@ -1,0 +1,342 @@
+openapi: 3.0.3
+info:
+  title: X2X License Manager API
+  description: |-
+    API para gerenciamento e validação de licenças de software.
+    Permite que aplicações cliente validem, ativem, desativem e enviem sinais de vida (heartbeat) para suas licenças.
+  version: 1.0.0
+  contact:
+    name: Suporte X2X
+    email: suporte@x2xsystem.com.br
+
+# Autenticação opcional: quando o servidor define API_SECRET_KEY, envie o header X-API-Key (ver components.securitySchemes).
+
+servers:
+  - url: http://localhost/site/LicenseManager/api
+    description: Servidor de Desenvolvimento Local
+  - url: https://seusite.com/api
+    description: Servidor de Produção
+
+tags:
+  - name: Licenças
+    description: Operações relacionadas à validação e ciclo de vida das licenças.
+  - name: Sistema
+    description: Endpoints de status e monitoramento.
+
+paths:
+  /health.php:
+    get:
+      tags:
+        - Sistema
+      summary: Health check
+      description: Verifica se o serviço e a conexão com o banco estão ativos. Não exige autenticação.
+      responses:
+        '200':
+          description: Serviço e banco OK.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  status: { type: string, example: ok }
+                  message: { type: string }
+                  database: { type: string, example: connected }
+                  timestamp: { type: string, format: date-time }
+                  version: { type: string }
+        '503':
+          description: Serviço ou banco indisponível.
+
+  /validate_license.php:
+    post:
+      tags:
+        - Licenças
+      summary: Valida e ativa uma licença
+      description: |-
+        Recebe uma chave de licença e um ID de hardware.
+        Verifica a validade da licença e, se for a primeira vez para este hardware, registra uma nova ativação.
+        Se a licença já estiver ativa para o hardware, apenas atualiza o heartbeat.
+        Opcional: identificador_instancia (licenças por instância), numero_usuarios_ativos (valida contra limite por usuário).
+        Em sucesso, data inclui modulos_habilitados/entitlements para o cliente adaptar recursos.
+      requestBody:
+        required: true
+        content:
+          application/x-www-form-urlencoded:
+            schema:
+              type: object
+              properties:
+                license_key:
+                  type: string
+                  description: A chave de licença a ser validada.
+                  example: "LIC-ABCDE-12345-FGHIJ-67890-KLMNO-PQRST"
+                hardware_id:
+                  type: string
+                  description: Um identificador único da máquina do cliente.
+                  example: "9A78-4B6F-C3D2-E1A0"
+                identificador_instancia:
+                  type: string
+                  description: '(Opcional) ID da instância para licenças por instância.'
+                numero_usuarios_ativos:
+                  type: integer
+                  description: '(Opcional) Número de usuários ativos; validado contra o limite da licença.'
+              required:
+                - license_key
+                - hardware_id
+      responses:
+        '200':
+          description: Requisição processada com sucesso. O status da licença está no corpo da resposta.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LicenseValidationResponse'
+        '400':
+          description: Requisição malformada. Parâmetros faltando.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          description: Não autorizado. Envie o header X-API-Key quando o servidor exige autenticação.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '500':
+          description: Erro interno no servidor.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+  /deactivate_license.php:
+    post:
+      tags:
+        - Licenças
+      summary: Desativa uma ativação de licença
+      description: |-
+        Recebe uma chave de licença e um ID de hardware para desativar uma ativação específica.
+        A liberação do slot de ativação para reutilização depende da configuração da licença (`api_permite_reutilizacao_slot`).
+      requestBody:
+        required: true
+        content:
+          application/x-www-form-urlencoded:
+            schema:
+              type: object
+              properties:
+                license_key:
+                  type: string
+                  description: A chave de licença da ativação a ser desativada.
+                  example: "LIC-ABCDE-12345-FGHIJ-67890-KLMNO-PQRST"
+                hardware_id:
+                  type: string
+                  description: O identificador único da máquina onde a licença está ativa.
+                  example: "9A78-4B6F-C3D2-E1A0"
+              required:
+                - license_key
+                - hardware_id
+      responses:
+        '200':
+          description: Requisição de desativação processada. O status da operação está no corpo da resposta.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DeactivationResponse'
+        '400':
+          description: Requisição malformada. Parâmetros faltando.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          description: Não autorizado. Envie o header X-API-Key quando o servidor exige autenticação.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '500':
+          description: Erro interno no servidor.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+  /heartbeat.php:
+    post:
+      tags:
+        - Licenças
+      summary: Envia um sinal de vida (heartbeat) para uma licença ativa
+      description: |-
+        Atualiza o timestamp de "último contato" para uma ativação específica, confirmando que ela continua em uso.
+        Isso é útil para monitorar a atividade das licenças.
+      requestBody:
+        required: true
+        content:
+          application/x-www-form-urlencoded:
+            schema:
+              type: object
+              properties:
+                license_key:
+                  type: string
+                  description: A chave de licença da ativação.
+                  example: "LIC-ABCDE-12345-FGHIJ-67890-KLMNO-PQRST"
+                hardware_id:
+                  type: string
+                  description: O identificador único da máquina onde a licença está ativa.
+                  example: "9A78-4B6F-C3D2-E1A0"
+              required:
+                - license_key
+                - hardware_id
+      responses:
+        '200':
+          description: Requisição de heartbeat processada. O status da operação está no corpo da resposta.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HeartbeatResponse'
+        '400':
+          description: Requisição malformada. Parâmetros faltando.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          description: Não autorizado. Envie o header X-API-Key quando o servidor exige autenticação.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '500':
+          description: Erro interno no servidor.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+  /report_usage.php:
+    post:
+      tags:
+        - Licenças
+      summary: Reportar uso (heartbeat de uso)
+      description: |-
+        Permite ao cliente reportar numero_usuarios_ativos e/ou incremento de processos (demo).
+        Atualiza o uso na licença para validação de limites (por usuário ou processos em demonstração).
+      requestBody:
+        required: true
+        content:
+          application/x-www-form-urlencoded:
+            schema:
+              type: object
+              properties:
+                license_key:
+                  type: string
+                  description: Chave da licença.
+                hardware_id:
+                  type: string
+                  description: ID do hardware (obrigatório).
+                numero_usuarios_ativos:
+                  type: integer
+                  description: '(Opcional) Número de usuários ativos a registrar.'
+                processos_incremento:
+                  type: integer
+                  description: '(Opcional) Incremento de processos executados (demo).'
+              required:
+                - license_key
+                - hardware_id
+      responses:
+        '200':
+          description: Uso reportado com sucesso.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  status: { type: string, example: success }
+                  message: { type: string }
+                  usage_reported: { type: boolean }
+        '400':
+          description: Parâmetros obrigatórios faltando.
+        '401':
+          description: Não autorizado (X-API-Key quando exigido).
+        '500':
+          description: Erro ao registrar uso.
+
+components:
+  securitySchemes:
+    ApiKeyAuth:
+      type: apiKey
+      in: header
+      name: X-API-Key
+      description: Chave de API (opcional). Obrigatória apenas se o servidor tiver API_SECRET_KEY configurada.
+  schemas:
+    LicenseValidationResponse:
+      type: object
+      properties:
+        status:
+          type: string
+          enum: [success, error]
+        message:
+          type: string
+        license_status:
+          type: string
+          description: O status detalhado da licença.
+          enum: [valid, expired, max_activations, not_found, inactive_product, revoked, server_error, invalid, demo_limit_exceeded, user_limit_exceeded]
+        data:
+          type: object
+          nullable: true
+          properties:
+            produto_nome:
+              type: string
+            tipo_licenca:
+              type: string
+            data_termino_validade:
+              type: string
+              format: date
+            numero_usuarios:
+              type: integer
+              nullable: true
+            vitalicia:
+              type: boolean
+            versao_software_associada:
+              type: string
+              nullable: true
+            modulos_habilitados:
+              type: array
+              items: { type: string }
+              description: Códigos dos módulos/funcionalidades habilitados (entitlements).
+            entitlements:
+              type: array
+              items: { type: string }
+              description: Alias de modulos_habilitados.
+
+    DeactivationResponse:
+      type: object
+      properties:
+        status:
+          type: string
+          enum: [success, error]
+        message:
+          type: string
+        deactivation_status:
+          type: string
+          enum: [deactivated, license_not_found, not_active_on_hwid, failed, server_error]
+
+    HeartbeatResponse:
+      type: object
+      properties:
+        status:
+          type: string
+          enum: [success, error]
+        message:
+          type: string
+        heartbeat_status:
+          type: string
+          enum: [received, activation_not_found, license_inactive, failed]
+
+    ErrorResponse:
+      type: object
+      properties:
+        status:
+          type: string
+          example: error
+        message:
+          type: string
+          example: "Mensagem de erro detalhada."

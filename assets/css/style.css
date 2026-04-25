@@ -1,0 +1,36 @@
+/* g:\PROJETOS\PHP\LicenseManager\assets\css\style.css */
+body {
+    /* Exemplo: Fonte padrão se não for sobrescrita pelo Tailwind ou se quiser garantir */
+    /* font-family: 'Inter', sans-serif; */
+}
+
+/* Ajustes finos que o Tailwind pode não cobrir facilmente */
+.admin-sidebar {
+    /* Exemplo: uma largura mínima específica se necessário, embora w-64 já defina */
+    /* min-width: 256px; */
+}
+
+/* Estilos para scrollbars, se desejar customizar */
+::-webkit-scrollbar {
+    width: 8px;
+    height: 8px;
+}
+::-webkit-scrollbar-track {
+    background: #f1f1f1; /* Cor da trilha da barra de rolagem */
+}
+::-webkit-scrollbar-thumb {
+    background: #888; /* Cor do "polegar" da barra de rolagem */
+    border-radius: 4px;
+}
+::-webkit-scrollbar-thumb:hover {
+    background: #555; /* Cor do "polegar" ao passar o mouse */
+}
+
+/* Para garantir que o header da página de conteúdo fique fixo no topo ao rolar */
+.sticky {
+    position: -webkit-sticky; /* Para Safari */
+    position: sticky;
+    top: 0;
+    z-index: 10; /* Ajuste conforme necessário para sobrepor outros elementos */
+}
+

@@ -1,0 +1,25 @@
+# Variáveis de ambiente (contém credenciais)
+.env
+
+# Composer
+/vendor/
+composer.phar
+
+# IDE e sistema
+.idea/
+.vscode/
+*.log
+.DS_Store
+Thumbs.db
+
+# Cache e histórico local
+.history/
+.specstory/
+.phpunit.cache/
+.cursorindexingignore
+
+# Build .NET / Visual Studio
+**/bin/
+**/obj/
+*.user
+*.suo

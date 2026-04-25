@@ -1,0 +1,207 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Plano de implementação — Controlo de licenças (modelo Insight / Kofax)</title>
+  <style>
+    :root { --bg: #0f1419; --card: #1a2332; --text: #e6edf3; --muted: #8b949e; --accent: #f0883e; --border: #30363d; --ok: #3fb950; --warn: #d29922; }
+    * { box-sizing: border-box; }
+    body { font-family: 'Segoe UI', system-ui, sans-serif; background: var(--bg); color: var(--text); line-height: 1.55; margin: 0; padding: 2rem 1.5rem 4rem; max-width: 960px; margin-inline: auto; }
+    h1 { font-size: 1.65rem; border-bottom: 1px solid var(--border); padding-bottom: 0.5rem; }
+    h2 { font-size: 1.2rem; margin-top: 2rem; color: var(--accent); }
+    h3 { font-size: 1.05rem; margin-top: 1.25rem; color: #79c0ff; }
+    p, li { color: var(--text); }
+    .muted { color: var(--muted); font-size: 0.9rem; }
+    .card { background: var(--card); border: 1px solid var(--border); border-radius: 8px; padding: 1rem 1.25rem; margin: 1rem 0; }
+    .refs { background: #161b22; padding: 1rem; border-radius: 8px; border-left: 4px solid var(--accent); }
+    .refs a { color: #58a6ff; }
+    table { width: 100%; border-collapse: collapse; font-size: 0.9rem; margin: 0.75rem 0; }
+    th, td { border: 1px solid var(--border); padding: 0.5rem 0.65rem; text-align: left; }
+    th { background: #21262d; }
+    code { background: #21262d; padding: 0.12em 0.35em; border-radius: 4px; font-size: 0.88em; }
+    ul.check { list-style: none; padding-left: 0; }
+    ul.check li { padding: 0.35rem 0 0.35rem 1.5rem; position: relative; }
+    ul.check li::before { content: "☐"; position: absolute; left: 0; color: var(--muted); }
+    .phase { display: inline-block; background: #238636; color: #fff; font-size: 0.75rem; padding: 0.2rem 0.5rem; border-radius: 4px; margin-right: 0.5rem; }
+    .risk { border-left: 4px solid var(--warn); padding-left: 1rem; margin: 1rem 0; }
+  </style>
+</head>
+<body>
+
+  <h1>Plano completo — Controlo de licenças no <em>LicenseManager</em> atual</h1>
+  <p class="muted">Documento gerado para alinhar o sistema PHP existente (<code>LicenseService</code>, <code>LicenseRepository</code>, APIs, portal admin) a padrões semelhantes ao <strong>Kofax Capture License Utility</strong> (imagem de referência) e ao <strong>License Manager do Tungsten Insight</strong> (consola de administração).</p>
+
+  <div class="refs">
+    <strong>Referências externas analisadas</strong>
+    <ul>
+      <li><a href="https://docshield.tungstenautomation.com/Insight/en_US/6.5.0-55oo6u6oqu/help/Insight_admin/Insight_adminguide/t_licensemanager.html" target="_blank" rel="noopener">Tungsten Automation — Insight Admin Guide: License manager</a> (XML, componentes/opções, utilizadores nomeados/concorrentes, fontes de dados, e-mail de violação/expiração, serviço TotalAgility).</li>
+      <li><a href="https://knowledge.tungstenautomation.com/bundle/z-kb-articles-salesforce6/page/23857.html" target="_blank" rel="noopener">Tungsten Automation Knowledge Portal</a> (artigo indicado; usar como repositório de KB complementar).</li>
+    </ul>
+  </div>
+
+  <h2>1. Análise da imagem (Kofax Capture License Utility)</h2>
+  <div class="card">
+    <p>A interface divide licenças em <strong>três categorias operacionais</strong>, cada uma com regras e colunas distintas:</p>
+    <table>
+      <thead>
+        <tr><th>Categoria</th><th>Semântica</th><th>Métricas na UI</th></tr>
+      </thead>
+      <tbody>
+        <tr><td><strong>System Licenses</strong></td><td>Funcionalidades ou edições ao nível do sistema (on/off ou expiração global).</td><td>Nome, data de expiração (ou &quot;nenhuma&quot; / vitalício).</td></tr>
+        <tr><td><strong>Station Licenses</strong></td><td>Postos/concorrência: capacidade vs utilização.</td><td>Disponível, máximo, expiração.</td></tr>
+        <tr><td><strong>Volume Licenses</strong></td><td>Quota consumível (ex.: páginas/ano).</td><td>Restante, total inicial, expiração, data de renovação.</td></tr>
+      </tbody>
+    </table>
+    <p class="muted">Há ainda identificação de <strong>servidor</strong> / contexto de instalação na barra inferior — análogo a instância + identificadores no seu modelo (<code>hardware_id</code>, <code>identificador_instancia</code>).</p>
+  </div>
+
+  <h2>2. Paralelo com o Insight (documentação Tungsten)</h2>
+  <div class="card">
+    <p>O Insight concentra-se em:</p>
+    <ul>
+      <li><strong>Ficheiro de licença XML</strong> importado pela consola (vs hoje: licença como registo em BD + código).</li>
+      <li><strong>Componentes e opções</strong> derivados da licença (checkboxes que bloqueiam funcionalidades).</li>
+      <li><strong>Limites numéricos</strong>: fontes de dados, utilizadores nomeados, sessões concorrentes.</li>
+      <li><strong>Enforcement opcional</strong> vs apenas alerta ao administrador.</li>
+      <li><strong>Notificações</strong> por SMTP (violations, expiração com antecedência em dias).</li>
+      <li><strong>Serviço remoto</strong> (TotalAgility) como fonte alternativa de licenciamento.</li>
+    </ul>
+    <p>O seu sistema já cobre parte disto: validade por data, status, ativações por HWID, limite de utilizadores reportado na API, heartbeat e auditoria. O plano abaixo <strong>generaliza o modelo</strong> para suportar System / Station / Volume e, em fases, importação XML e &quot;entitlements&quot;.</p>
+  </div>
+
+  <h2>3. Estado atual (âncoras no código)</h2>
+  <div class="card">
+    <ul>
+      <li><code>includes/LicenseService.php</code> — validação, ativação, limite de utilizadores, contagem de ativações.</li>
+      <li><code>includes/LicenseRepository.php</code> — persistência e consultas.</li>
+      <li><code>api/validate_license.php</code>, <code>api/heartbeat.php</code>, <code>api/report_usage.php</code> — integração cliente.</li>
+      <li>Admin: produtos, licenças, ativações, relatórios, notificações (base para e-mails de alerta).</li>
+    </ul>
+  </div>
+
+  <h2>4. Visão alvo — arquitetura lógica</h2>
+  <div class="card">
+    <ol>
+      <li><strong>Camada de licença &quot;contrato&quot;</strong>: um documento lógico (BD ou XML importado) com tipo, datas, limites e lista de <em>entitlements</em>.</li>
+      <li><strong>Camada de consumo</strong>: contadores (station: ativações/sessões; volume: unidades consumidas no período), sempre com regras idempotentes e transações.</li>
+      <li><strong>Camada de política</strong>: enforcement (bloquear) vs soft (registar violação + e-mail), configurável por produto ou globalmente (como no Insight).</li>
+      <li><strong>Camada de apresentação admin</strong>: dashboard tipo grelha da imagem + detalhe por licença/produto + importação XML (fase posterior).</li>
+    </ol>
+  </div>
+
+  <h2>5. Modelo de dados (evolução sugerida)</h2>
+  <h3>5.1 Novos / alterados conceitos</h3>
+  <table>
+    <thead>
+      <tr><th>Conceito</th><th>Descrição</th><th>Notas de implementação</th></tr>
+    </thead>
+    <tbody>
+      <tr><td><code>tipo_licenca_consumo</code></td><td>Enum: <code>system</code> | <code>station</code> | <code>volume</code></td><td>Pode derivar do <code>produto</code> ou ser explícito na <code>licenca</code>.</td></tr>
+      <tr><td><code>licenca_entitlements</code></td><td>Tabela: <code>licenca_id</code>, <code>chave</code> (string), <code>valor_bool</code>, <code>valor_int</code>, <code>valor_texto</code>, <code>validade_ate</code></td><td>Mapeia &quot;componentes/opções&quot; do Insight e flags tipo System.</td></tr>
+      <tr><td><code>licenca_volume_periodo</code></td><td>Período de quota (início, fim, renovação), <code>full_count</code>, <code>remaining</code> ou apenas consumo acumulado</td><td>Alinha com Volume Licenses; renovação pode resetar contador.</td></tr>
+      <tr><td><code>consumo_volume_log</code></td><td>Eventos de consumo (API <code>report_usage</code> estendido)</td><td>Auditoria + reconciliação.</td></tr>
+      <tr><td><code>licenca_xml_import</code></td><td>Armazenar XML bruto + hash + versão do schema</td><td>Fase 2; validação XSD opcional.</td></tr>
+      <tr><td>Config global</td><td><code>enforcement_modo</code>, SMTP já existente, <code>dias_aviso_expiracao</code></td><td>Espelhar &quot;Days prior to license expiration&quot; do Insight.</td></tr>
+    </tbody>
+  </table>
+
+  <h3>5.2 Reutilização de campos existentes</h3>
+  <table>
+    <thead>
+      <tr><th>Campo / área atual</th><th>Uso no novo modelo</th></tr>
+    </thead>
+    <tbody>
+      <tr><td><code>numero_ativacoes_permitidas</code> / ativações</td><td><strong>Station</strong>: &quot;Maximum&quot; vs uso; manter HWID conforme política atual.</td></tr>
+      <tr><td><code>numero_usuarios</code> + <code>numero_usuarios_ativos</code> na API</td><td>Paralelo a Named / Concurrent users; distinguir modo nomeado vs concorrente se necessário.</td></tr>
+      <tr><td>Datas de validade</td><td><strong>System</strong> e expiração geral; <strong>Volume</strong> pode ter segundo eixo &quot;renewal date&quot;.</td></tr>
+      <tr><td><code>produtos</code></td><td>Definir template: tipo de consumo, lista de entitlements padrão, unidade de volume (página, doc, etc.).</td></tr>
+    </tbody>
+  </table>
+
+  <h2>6. Regras de negócio (serviço)</h2>
+  <div class="card">
+    <h3>6.1 System</h3>
+    <ul>
+      <li>Avaliar expiração global e cada entitlement com data própria.</li>
+      <li>Resposta da API inclui objeto <code>entitlements</code> para o cliente desativar menus/funcionalidades.</li>
+    </ul>
+    <h3>6.2 Station</h3>
+    <ul>
+      <li>Calcular <code>disponivel = max(0, maximo - em_uso)</code>; <code>em_uso</code> = ativações ativas + política de concorrência se aplicável.</li>
+      <li>Decisão explícita: uma máquina vs múltiplas (hoje há regra de &quot;só outra máquina&quot; — documentar como opção por produto).</li>
+    </ul>
+    <h3>6.3 Volume</h3>
+    <ul>
+      <li>Em cada <code>report_usage</code> (ou batch): decremento transacional; se <code>remaining &lt;= 0</code>, retornar código de licença esgotada.</li>
+      <li>Na data de renovação: job agendado (cron) ou trigger admin para repor quota do período.</li>
+    </ul>
+  </div>
+
+  <h2>7. APIs e contratos</h2>
+  <table>
+    <thead>
+      <tr><th>Endpoint / área</th><th>Alteração</th></tr>
+    </thead>
+    <tbody>
+      <tr><td><code>validate_license</code></td><td>Incluir no JSON: <code>tipo_consumo</code>, <code>entitlements</code>, <code>volume</code> (restante/total), <code>station</code> (disponivel/max).</td></tr>
+      <tr><td><code>report_usage</code></td><td>Parâmetros: unidades, tipo de recurso; validar período ativo.</td></tr>
+      <tr><td><code>heartbeat</code></td><td>Propagar estado se quota ou expiração mudou desde última resposta.</td></tr>
+      <tr><td>Novo opcional: <code>license_manifest</code></td><td>Cliente obtém só metadados públicos assinados (fase avançada).</td></tr>
+    </tbody>
+  </table>
+
+  <h2>8. Interface administrativa (espelho da imagem + Insight)</h2>
+  <div class="card">
+    <ul>
+      <li><strong>Página &quot;License overview&quot;</strong> (nova ou extensão de relatório): três secções com tabelas como na imagem, alimentadas por vista SQL ou serviço agregador.</li>
+      <li><strong>Detalhe da licença</strong>: separadores &quot;Contrato&quot;, &quot;Entitlements&quot;, &quot;Consumo&quot;, &quot;Importação XML&quot;, &quot;Logs&quot;.</li>
+      <li><strong>Importação</strong> (fase 2): upload XML → parser → pré-visualização → confirmação transacional (como &quot;Add new data&quot; no Insight).</li>
+      <li><strong>Opções globais</strong> (fase 2): URL + API key de serviço externo (espelho TotalAgility), com teste de ligação e cache controlado.</li>
+    </ul>
+  </div>
+
+  <h2>9. Notificações e violações (Insight)</h2>
+  <div class="card">
+    <ul>
+      <li>Reutilizar infra de e-mail já existente no projeto.</li>
+      <li>Eventos: expiração a N dias, violação de utilizadores, quota volume esgotada, tentativa com HWID inválido.</li>
+      <li>Tabela <code>licenca_notificacao_enviada</code> (tipo, data) para não spammar (alinhado a &quot;once a day&quot; antes da expiração).</li>
+    </ul>
+  </div>
+
+  <h2>10. Segurança e conformidade</h2>
+  <ul class="check">
+    <li>CSRF/PRG já usados no admin — manter em novos formulários de importação e opções.</li>
+    <li>XML: limite de tamanho, desativação de entidades externas (XXE), validação de schema.</li>
+    <li>Segredos de API (TotalAgility) em variável de ambiente ou tabela encriptada — nunca em código.</li>
+    <li>Auditoria de todas as alterações de entitlements e quotas.</li>
+  </ul>
+
+  <h2>11. Roadmap por fases</h2>
+  <div class="card">
+    <p><span class="phase">Fase 0</span>Documentação e decisões: mapear cada produto existente para <code>system</code> | <code>station</code> | <code>volume</code>; definir enforcement default.</p>
+    <p><span class="phase">Fase 1</span>BD: tabelas <code>licenca_entitlements</code>, <code>licenca_volume_periodo</code> (mínimo); migrações; seeds de entitlements por produto.</p>
+    <p><span class="phase">Fase 2</span><code>LicenseService</code>: ramificar por <code>tipo_licenca_consumo</code>; estender respostas JSON; testes de integração na API.</p>
+    <p><span class="phase">Fase 3</span>UI admin: dashboard triplo (System / Station / Volume) + gráficos de utilização opcionais.</p>
+    <p><span class="phase">Fase 4</span>Consumo volume + cron de renovação + alertas por e-mail.</p>
+    <p><span class="phase">Fase 5</span>Importação XML (parser + mapeamento para BD) inspirada no fluxo do Insight.</p>
+    <p><span class="phase">Fase 6</span>Conector opcional a serviço externo de licenças (URL + API key), com fallback para ficheiro/BD.</p>
+  </div>
+
+  <div class="risk">
+    <strong>Riscos</strong>: alterar contrato da API quebra clientes antigos — versionar API (<code>v=2</code>) ou manter campos opcionais com defaults. Migração de dados de volume requer backfill seguro de &quot;full_count&quot;.
+  </div>
+
+  <h2>12. Critérios de aceitação (exemplos)</h2>
+  <ul>
+    <li>Admin vê as três grelhas com números coerentes com BD e com a mesma licença em detalhe.</li>
+    <li>Cliente com licença <code>volume</code> recebe erro claro ao esgotar quota; admin recebe e-mail se configurado.</li>
+    <li>Cliente com entitlement <code>data_editor=false</code> recebe flag na API e documentação SDK atualizada.</li>
+    <li>Importação XML (fase 5): ficheiro inválido não altera BD; ficheiro válido cria/atualiza licença e entitlements numa transação.</li>
+  </ul>
+
+  <p class="muted" style="margin-top: 2rem;">Fim do plano. Ajustar prioridades das fases consoante o primeiro produto-alvo (Capture-like vs Insight-like) e a base instalada de clientes da API.</p>
+
+</body>
+</html>

@@ -1,0 +1,54 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Notificação de Expiração de Licença</title>
+    <style>
+        body { font-family: Arial, sans-serif; line-height: 1.6; color: #333; margin: 0; padding: 0; background-color: #f4f4f4; }
+        .container { max-width: 600px; margin: 20px auto; padding: 20px; background-color: #fff; border: 1px solid #ddd; border-radius: 5px; }
+        .header { background-color: #007bff; color: #fff; padding: 10px; text-align: center; border-radius: 5px 5px 0 0; }
+        .header h1 { margin: 0; font-size: 24px; }
+        .content { padding: 20px; }
+        .content p { margin-bottom: 15px; }
+        .license-info { background-color: #f9f9f9; border: 1px solid #eee; padding: 15px; border-radius: 4px; margin-bottom: 20px; }
+        .license-info strong { color: #0056b3; }
+        .footer { text-align: center; margin-top: 20px; padding-top: 10px; border-top: 1px solid #eee; font-size: 0.9em; color: #777; }
+        .button { display: inline-block; background-color: #28a745; color: #fff; padding: 10px 20px; text-decoration: none; border-radius: 5px; font-weight: bold; }
+        .button:hover { background-color: #218838; }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <div class="header">
+            <h1>Alerta de Expiração de Licença</h1>
+        </div>
+        <div class="content">
+            <p>Olá {{NOME_CLIENTE}},</p>
+            <p>Este é um lembrete amigável de que sua licença para o produto <strong>{{NOME_PRODUTO}}</strong> está prestes a expirar.</p>
+            
+            <div class="license-info">
+                <p><strong>Código da Licença:</strong> {{CODIGO_LICENCA}}</p>
+                <p><strong>Data de Expiração:</strong> {{DATA_EXPIRACAO}}</p>
+                <p><strong>Dias Restantes:</strong> {{DIAS_RESTANTES}}</p>
+            </div>
+
+            <p>Para garantir o acesso contínuo aos recursos do {{NOME_PRODUTO}}, recomendamos que você renove sua licença antes da data de expiração.</p>
+            
+            <p style="text-align: center; margin-top: 25px;">
+                <!-- Você pode adicionar um link direto para a página de renovação aqui se tiver uma -->
+                <!-- <a href="URL_DA_PAGINA_DE_RENOVACAO" class="button">Renovar Agora</a> -->
+            </p>
+
+            <p>Se você já renovou sua licença, por favor, desconsidere este e-mail. Se tiver alguma dúvida ou precisar de assistência, não hesite em entrar em contato com nosso suporte através do e-mail: <a href="mailto:{{EMAIL_SUPORTE}}">{{EMAIL_SUPORTE}}</a>.</p>
+            
+            <p>Agradecemos por ser nosso cliente!</p>
+            <p>Atenciosamente,<br>Equipe {{NOME_APLICACAO}}</p>
+        </div>
+        <div class="footer">
+            <p>&copy; {{ANO_ATUAL}} {{NOME_APLICACAO}}. Todos os direitos reservados.</p>
+            <p>Este é um e-mail automático. Por favor, não responda diretamente.</p>
+        </div>
+    </div>
+</body>
+</html>

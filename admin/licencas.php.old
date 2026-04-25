@@ -1,0 +1,1109 @@
+<?php
+/**
+ * Página de Gerenciamento de Licenças
+ *
+ * Permite listar, adicionar, editar e gerenciar o status das licenças.
+ */
+
+if (session_status() === PHP_SESSION_NONE) {
+    session_start();
+}
+require_once __DIR__ . '/../includes/db_connection.php';
+require_once __DIR__ . '/../includes/audit_log_helper.php';
+require_once __DIR__ . '/../includes/csrf_helper.php';
+
+
+$mensagem_feedback = '';
+$licenca_para_editar = null;
+$edit_mode = false;
+
+// Buscar Produtos para o dropdown
+$stmt_produtos_all = $pdo->query("SELECT id, nome, versao FROM produtos WHERE ativo = 1 ORDER BY nome ASC"); // Apenas produtos ativos
+$produtos_disponiveis = $stmt_produtos_all->fetchAll();
+
+// Buscar Clientes (Contatos) para o dropdown
+$stmt_clientes_all = $pdo->query("SELECT c.id, c.nome_cliente as nome_contato, e.nome_fantasia as nome_empresa 
+                              FROM clientes c 
+                              LEFT JOIN empresas e ON c.empresa_id = e.id 
+                              ORDER BY c.nome_cliente ASC");
+$clientes_disponiveis = $stmt_clientes_all->fetchAll();
+
+// Tipos de Licença: do banco (tabela tipos_licenca) ou fallback
+$tipos_licenca = ['Anual', 'Semestral', 'Trimestral', 'Mensal', 'Vitalícia', 'Por Usuário', 'Por Instância', 'Demonstração', 'Personalizada'];
+try {
+    $r = $pdo->query("SELECT id, nome, slug FROM tipos_licenca WHERE ativo = 1 ORDER BY id");
+    if ($r && $r->rowCount() > 0) {
+        $tipos_licenca = $r->fetchAll(PDO::FETCH_ASSOC);
+    }
+} catch (PDOException $e) { /* tabela pode não existir */ }
+// Módulos (entitlement) para seleção nas licenças
+$modulos_disponiveis = [];
+try {
+    $r = $pdo->query("SELECT id, codigo, nome FROM modulos WHERE ativo = 1 ORDER BY nome");
+    if ($r) $modulos_disponiveis = $r->fetchAll(PDO::FETCH_ASSOC);
+} catch (PDOException $e) { }
+
+$status_licenca_options = ['' => 'Todos os Status', 'Pendente Ativação' => 'Pendente Ativação', 'Ativa' => 'Ativa', 'Expirada' => 'Expirada', 'Cancelada' => 'Cancelada', 'Renovada' => 'Renovada', 'Desativada' => 'Desativada', 'Bloqueada' => 'Bloqueada'];
+$status_licenca_form = ['Pendente Ativação', 'Ativa', 'Expirada', 'Cancelada', 'Renovada', 'Desativada', 'Bloqueada'];
+$status_assinatura_options = ['ativa' => 'Ativa', 'pendente_renovacao' => 'Pendente renovação', 'cancelada' => 'Cancelada', 'expirada' => 'Expirada'];
+
+// Parâmetros de filtro/busca
+$filtro_codigo = trim($_GET['filtro_codigo'] ?? '');
+$filtro_produto_id = trim($_GET['filtro_produto_id'] ?? '');
+$filtro_cliente_id = trim($_GET['filtro_cliente_id'] ?? '');
+$filtro_status = trim($_GET['filtro_status'] ?? '');
+$filtro_tipo = trim($_GET['filtro_tipo'] ?? '');
+$filtro_status_assinatura = trim($_GET['filtro_status_assinatura'] ?? '');
+
+// Configurações de Paginação
+$limite_por_pagina = 10;
+$pagina_atual = isset($_GET['pagina']) ? (int)$_GET['pagina'] : 1;
+if ($pagina_atual < 1) {
+    $pagina_atual = 1;
+}
+$offset = ($pagina_atual - 1) * $limite_por_pagina;
+
+
+// Função para gerar código de licença (exemplo simples)
+function gerarCodigoLicenca($produto_id, $cliente_id, $sufixo_unico = '') {
+    // Adiciona mais entropia para geração em lote
+    $base = $produto_id . $cliente_id . microtime(true) . rand(1000, 9999) . $sufixo_unico;
+    $hash_curto = strtoupper(substr(hash('sha256', $base), 0, 30)); // Hash mais forte e mais longo
+    // Formato XXXXX-XXXXX-XXXXX-XXXXX-XXXXX-XXXXX
+    return 'LIC-' . substr($hash_curto, 0, 5) . 
+           '-' . substr($hash_curto, 5, 5) . 
+           '-' . substr($hash_curto, 10, 5) . 
+           '-' . substr($hash_curto, 15, 5) . 
+           '-' . substr($hash_curto, 20, 5) . 
+           '-' . substr($hash_curto, 25, 5);
+
+}
+
+// Adicionar ou Editar Licença
+if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['acao'])) {
+    if (!csrf_validate()) {
+        $mensagem_feedback = '<div class="bg-red-500 bg-opacity-20 text-red-300 border border-red-700 px-4 py-3 rounded relative" role="alert">Token de segurança inválido. Recarregue a página e tente novamente.</div>';
+    } else {
+    $acao_atual = $_POST['acao'];
+
+    if ($acao_atual === 'adicionar') {
+        $produto_id = trim($_POST['produto_id'] ?? '');
+        $cliente_id = trim($_POST['cliente_id'] ?? '');
+        $codigo_licenca = trim($_POST['codigo_licenca'] ?? '');
+        $tipo_licenca_post = trim($_POST['tipo_licenca'] ?? '');
+        $data_inicio_validade = !empty($_POST['data_inicio_validade']) ? trim($_POST['data_inicio_validade']) : null;
+        $data_termino_validade = !empty($_POST['data_termino_validade']) ? trim($_POST['data_termino_validade']) : null;
+        $status_licenca_post = trim($_POST['status_licenca'] ?? 'Pendente Ativação');
+        $status_assinatura_post = trim($_POST['status_assinatura'] ?? 'ativa');
+        $vitalicia = isset($_POST['vitalicia']) ? 1 : 0;
+        $versao_software = trim($_POST['versao_software_associada'] ?? '') ?: null;
+        $numero_usuarios = isset($_POST['numero_usuarios']) && $_POST['numero_usuarios'] !== '' ? (int)$_POST['numero_usuarios'] : null;
+        $numero_ativacoes_permitidas = !empty($_POST['numero_ativacoes_permitidas']) ? (int)$_POST['numero_ativacoes_permitidas'] : 1;
+        $limite_processos_demo = isset($_POST['limite_processos_demo']) && $_POST['limite_processos_demo'] !== '' ? (int)$_POST['limite_processos_demo'] : null;
+        $observacoes = trim($_POST['observacoes'] ?? '');
+        $api_permite_reutilizacao_slot = isset($_POST['api_permite_reutilizacao_slot']) ? 1 : 0;
+        $modulos_quantidade = isset($_POST['modulos_quantidade']) && is_array($_POST['modulos_quantidade']) ? $_POST['modulos_quantidade'] : [];
+
+        if (empty($produto_id) || empty($cliente_id) || empty($tipo_licenca_post)) {
+            $mensagem_feedback = '<div class="bg-red-500 bg-opacity-20 text-red-300 border border-red-700 px-4 py-3 rounded relative" role="alert">Produto, Cliente e Tipo de Licença são obrigatórios.</div>';
+        } else {
+            if (empty($codigo_licenca)) {
+                $codigo_licenca = gerarCodigoLicenca($produto_id, $cliente_id);
+            }
+            try {
+                $sql = "INSERT INTO licencas (produto_id, cliente_id, codigo_licenca, tipo_licenca, data_inicio_validade, 
+                                            data_termino_validade, status_licenca, status_assinatura, vitalicia, versao_software_associada,
+                                            numero_usuarios, numero_ativacoes_permitidas, limite_processos_demo, observacoes, api_permite_reutilizacao_slot) 
+                        VALUES (:pid, :cid, :cod, :tipo, :inicio, :fim, :status, :status_assin, :vitalicia, :versao, :nuser, :nativ, :limite_demo, :obs, :api_reuso)";
+                $stmt = $pdo->prepare($sql);
+                $stmt->execute([
+                    'pid' => $produto_id, 'cid' => $cliente_id, 'cod' => $codigo_licenca, 'tipo' => $tipo_licenca_post,
+                    'inicio' => $data_inicio_validade, 'fim' => $data_termino_validade, 'status' => $status_licenca_post,
+                    'status_assin' => $status_assinatura_post, 'vitalicia' => $vitalicia, 'versao' => $versao_software,
+                    'nuser' => $numero_usuarios, 'nativ' => $numero_ativacoes_permitidas, 'limite_demo' => $limite_processos_demo,
+                    'obs' => $observacoes, 'api_reuso' => $api_permite_reutilizacao_slot
+                ]);
+                if ($stmt->rowCount() > 0) {
+                    $id_nova_licenca = $pdo->lastInsertId();
+                    $insMod = $pdo->prepare("INSERT INTO licenca_modulos (licenca_id, modulo_id, quantidade) VALUES (?, ?, ?)");
+                    foreach ($modulos_quantidade as $mod_id => $qty) {
+                        $mod_id = (int) $mod_id;
+                        $qty = (int) $qty;
+                        if ($mod_id > 0 && $qty >= 1) $insMod->execute([$id_nova_licenca, $mod_id, max(1, $qty)]);
+                    }
+                    registrar_log_admin(
+                        $pdo,
+                        "Criação de Licença",
+                        "Licenca",
+                        $id_nova_licenca,
+                        [
+                            'codigo_licenca' => $codigo_licenca, 'produto_id' => $produto_id, 'cliente_id' => $cliente_id,
+                            'tipo_licenca' => $tipo_licenca_post, 'status' => $status_licenca_post, 'api_reuso' => $api_permite_reutilizacao_slot
+                        ]
+                    );
+                    $mensagem_feedback = '<div class="bg-green-500 bg-opacity-20 text-green-300 border border-green-700 px-4 py-3 rounded relative" role="alert">Licença adicionada com sucesso! Código: <strong>' . htmlspecialchars($codigo_licenca) . '</strong></div>';
+                }
+            } catch (PDOException $e) {
+                if ($e->errorInfo[1] == 1062) { 
+                     $mensagem_feedback = '<div class="bg-red-500 bg-opacity-20 text-red-300 border border-red-700 px-4 py-3 rounded relative" role="alert">Erro: Já existe uma licença com este código. Tente gerar novamente ou verifique os dados.</div>';
+                } else {
+                     $mensagem_feedback = '<div class="bg-red-500 bg-opacity-20 text-red-300 border border-red-700 px-4 py-3 rounded relative" role="alert">Erro ao adicionar licença: ' . $e->getMessage() . '</div>';
+                }
+            }
+        }
+    } elseif ($acao_atual === 'editar') {
+        $produto_id = trim($_POST['produto_id'] ?? '');
+        $cliente_id = trim($_POST['cliente_id'] ?? '');
+        $codigo_licenca = trim($_POST['codigo_licenca'] ?? '');
+        $tipo_licenca_post = trim($_POST['tipo_licenca'] ?? '');
+        $data_inicio_validade = !empty($_POST['data_inicio_validade']) ? trim($_POST['data_inicio_validade']) : null;
+        $data_termino_validade = !empty($_POST['data_termino_validade']) ? trim($_POST['data_termino_validade']) : null;
+        $status_licenca_post = trim($_POST['status_licenca'] ?? 'Pendente Ativação');
+        $status_assinatura_post = trim($_POST['status_assinatura'] ?? 'ativa');
+        $vitalicia = isset($_POST['vitalicia']) ? 1 : 0;
+        $versao_software = trim($_POST['versao_software_associada'] ?? '') ?: null;
+        $numero_usuarios = isset($_POST['numero_usuarios']) && $_POST['numero_usuarios'] !== '' ? (int)$_POST['numero_usuarios'] : null;
+        $numero_ativacoes_permitidas = !empty($_POST['numero_ativacoes_permitidas']) ? (int)$_POST['numero_ativacoes_permitidas'] : 1;
+        $limite_processos_demo = isset($_POST['limite_processos_demo']) && $_POST['limite_processos_demo'] !== '' ? (int)$_POST['limite_processos_demo'] : null;
+        $observacoes = trim($_POST['observacoes'] ?? '');
+        $api_permite_reutilizacao_slot = isset($_POST['api_permite_reutilizacao_slot']) ? 1 : 0;
+        $modulos_quantidade = isset($_POST['modulos_quantidade']) && is_array($_POST['modulos_quantidade']) ? $_POST['modulos_quantidade'] : [];
+        $id_licenca = $_POST['id_licenca'] ?? null;
+
+        if (empty($produto_id) || empty($cliente_id) || empty($tipo_licenca_post) || empty($id_licenca)) {
+            $mensagem_feedback = '<div class="bg-red-500 bg-opacity-20 text-red-300 border border-red-700 px-4 py-3 rounded relative" role="alert">Produto, Cliente, Tipo de Licença e ID são obrigatórios para edição.</div>';
+        } else {
+            try {
+                $sql = "UPDATE licencas SET produto_id = :pid, cliente_id = :cid, codigo_licenca = :cod, tipo_licenca = :tipo, 
+                        data_inicio_validade = :inicio, data_termino_validade = :fim, status_licenca = :status, 
+                        status_assinatura = :status_assin, vitalicia = :vitalicia, versao_software_associada = :versao,
+                        numero_usuarios = :nuser, numero_ativacoes_permitidas = :nativ, limite_processos_demo = :limite_demo,
+                        observacoes = :obs, api_permite_reutilizacao_slot = :api_reuso, data_atualizacao = CURRENT_TIMESTAMP 
+                        WHERE id = :id";
+                $stmt = $pdo->prepare($sql);
+                $stmt->execute([
+                    'pid' => $produto_id, 'cid' => $cliente_id, 'cod' => $codigo_licenca, 'tipo' => $tipo_licenca_post,
+                    'inicio' => $data_inicio_validade, 'fim' => $data_termino_validade, 'status' => $status_licenca_post,
+                    'status_assin' => $status_assinatura_post, 'vitalicia' => $vitalicia, 'versao' => $versao_software,
+                    'nuser' => $numero_usuarios, 'nativ' => $numero_ativacoes_permitidas, 'limite_demo' => $limite_processos_demo,
+                    'obs' => $observacoes, 'api_reuso' => $api_permite_reutilizacao_slot, 'id' => $id_licenca
+                ]);
+                $pdo->prepare("DELETE FROM licenca_modulos WHERE licenca_id = ?")->execute([$id_licenca]);
+                $insMod = $pdo->prepare("INSERT INTO licenca_modulos (licenca_id, modulo_id, quantidade) VALUES (?, ?, ?)");
+                foreach ($modulos_quantidade as $mod_id => $qty) {
+                    $mod_id = (int) $mod_id;
+                    $qty = (int) $qty;
+                    if ($mod_id > 0 && $qty >= 1) $insMod->execute([$id_licenca, $mod_id, max(1, $qty)]);
+                }
+                if ($stmt->rowCount() > 0) {
+                     registrar_log_admin(
+                        $pdo,
+                        "Edição de Licença",
+                        "Licenca",
+                        $id_licenca,
+                        [
+                            'dados_novos' => [
+                                'codigo_licenca' => $codigo_licenca, 'produto_id' => $produto_id, 'cliente_id' => $cliente_id,
+                                'tipo_licenca' => $tipo_licenca_post, 'status' => $status_licenca_post,
+                                'data_inicio' => $data_inicio_validade, 'data_fim' => $data_termino_validade, 'api_reuso' => $api_permite_reutilizacao_slot,
+                                'num_usuarios' => $numero_usuarios, 'num_ativacoes' => $numero_ativacoes_permitidas
+                            ]
+                        ]
+                    );
+                    $mensagem_feedback = '<div class="bg-green-500 bg-opacity-20 text-green-300 border border-green-700 px-4 py-3 rounded relative" role="alert">Licença atualizada com sucesso!</div>';
+                } else {
+                    $mensagem_feedback = '<div class="bg-yellow-500 bg-opacity-20 text-yellow-300 border border-yellow-700 px-4 py-3 rounded relative" role="alert">Nenhuma alteração detectada na licença.</div>';
+                }
+            } catch (PDOException $e) {
+                 if ($e->errorInfo[1] == 1062) {
+                     $mensagem_feedback = '<div class="bg-red-500 bg-opacity-20 text-red-300 border border-red-700 px-4 py-3 rounded relative" role="alert">Erro: Já existe uma licença com este código.</div>';
+                } else {
+                    $mensagem_feedback = '<div class="bg-red-500 bg-opacity-20 text-red-300 border border-red-700 px-4 py-3 rounded relative" role="alert">Erro ao atualizar licença: ' . $e->getMessage() . '</div>';
+                }
+            }
+        }
+    } elseif ($acao_atual === 'adicionar_lote') {
+            $produto_id_lote = trim($_POST['produto_id_lote'] ?? '');
+            $cliente_id_lote = trim($_POST['cliente_id_lote'] ?? '');
+            $tipo_licenca_lote = trim($_POST['tipo_licenca_lote'] ?? '');
+            $quantidade_lote = filter_input(INPUT_POST, 'quantidade_lote', FILTER_VALIDATE_INT);
+            $data_inicio_lote = !empty($_POST['data_inicio_validade_lote']) ? trim($_POST['data_inicio_validade_lote']) : null;
+            $data_termino_lote = !empty($_POST['data_termino_validade_lote']) ? trim($_POST['data_termino_validade_lote']) : null;
+            $status_lote = trim($_POST['status_licenca_lote'] ?? 'Pendente Ativação');
+            $num_usuarios_lote = !empty($_POST['numero_usuarios_lote']) ? (int)$_POST['numero_usuarios_lote'] : null;
+            $api_permite_reutilizacao_slot_lote = isset($_POST['api_permite_reutilizacao_slot_lote']) ? 1 : 0;
+            $num_ativacoes_lote = !empty($_POST['numero_ativacoes_permitidas_lote']) ? (int)$_POST['numero_ativacoes_permitidas_lote'] : 1;
+            $obs_lote = trim($_POST['observacoes_lote'] ?? '');
+            $modulos_quantidade_lote = isset($_POST['modulos_quantidade_lote']) && is_array($_POST['modulos_quantidade_lote']) ? $_POST['modulos_quantidade_lote'] : [];
+
+            if (empty($produto_id_lote) || empty($cliente_id_lote) || empty($tipo_licenca_lote) || $quantidade_lote === false || $quantidade_lote <= 0) {
+                $mensagem_feedback = '<div class="bg-red-500 bg-opacity-20 text-red-300 border border-red-700 px-4 py-3 rounded relative" role="alert">Para geração em lote, Produto, Cliente, Tipo de Licença e Quantidade (maior que zero) são obrigatórios.</div>';
+            } else {
+                try {
+                    $pdo->beginTransaction();
+                    $sql_lote = "INSERT INTO licencas (produto_id, cliente_id, codigo_licenca, tipo_licenca, data_inicio_validade, 
+                                                data_termino_validade, status_licenca, status_assinatura, vitalicia, numero_usuarios, numero_ativacoes_permitidas, observacoes, api_permite_reutilizacao_slot) 
+                                VALUES (:pid, :cid, :cod, :tipo, :inicio, :fim, :status, 'ativa', 0, :nuser, :nativ, :obs, :api_reuso)";
+                    $stmt_lote = $pdo->prepare($sql_lote);
+                    $licencas_criadas_count = 0;
+                    $insModLote = $pdo->prepare("INSERT INTO licenca_modulos (licenca_id, modulo_id, quantidade) VALUES (?, ?, ?)");
+
+                    for ($i = 0; $i < $quantidade_lote; $i++) {
+                        $codigo_licenca_lote = gerarCodigoLicenca($produto_id_lote, $cliente_id_lote, $i . uniqid());
+                        $stmt_lote->execute([
+                            'pid' => $produto_id_lote, 'cid' => $cliente_id_lote, 'cod' => $codigo_licenca_lote, 
+                            'tipo' => $tipo_licenca_lote, 'inicio' => $data_inicio_lote, 'fim' => $data_termino_lote, 
+                            'status' => $status_lote, 'nuser' => $num_usuarios_lote, 'nativ' => $num_ativacoes_lote, 'obs' => $obs_lote,
+                            'api_reuso' => $api_permite_reutilizacao_slot_lote
+                        ]);
+                        if ($stmt_lote->rowCount() > 0) {
+                            $id_lic_lote = $pdo->lastInsertId();
+                            $licencas_criadas_count++;
+                            foreach ($modulos_quantidade_lote as $mod_id => $qty) {
+                                $mod_id = (int) $mod_id;
+                                $qty = (int) $qty;
+                                if ($mod_id > 0 && $qty >= 1) $insModLote->execute([$id_lic_lote, $mod_id, max(1, $qty)]);
+                            }
+                        }
+                    }
+                    $pdo->commit();
+                    if ($licencas_criadas_count > 0) {
+                        registrar_log_admin(
+                            $pdo, "Criação de Licenças em Lote", "Licenca", null,
+                            ['quantidade' => $licencas_criadas_count, 'produto_id' => $produto_id_lote, 'cliente_id' => $cliente_id_lote, 'tipo_licenca' => $tipo_licenca_lote, 'api_reuso' => $api_permite_reutilizacao_slot_lote]
+                        );
+                        $mensagem_feedback = '<div class="bg-green-500 bg-opacity-20 text-green-300 border border-green-700 px-4 py-3 rounded relative" role="alert">' . $licencas_criadas_count . ' licença(s) adicionada(s) em lote com sucesso!</div>';
+                    } else {
+                        $mensagem_feedback = '<div class="bg-yellow-500 bg-opacity-20 text-yellow-300 border border-yellow-700 px-4 py-3 rounded relative" role="alert">Nenhuma licença foi criada no lote. Verifique os dados.</div>';
+                    }
+                } catch (PDOException $e) {
+                    $pdo->rollBack();
+                    $mensagem_feedback = '<div class="bg-red-500 bg-opacity-20 text-red-300 border border-red-700 px-4 py-3 rounded relative" role="alert">Erro ao adicionar licenças em lote: ' . $e->getMessage() . '</div>';
+                }
+            }
+    }
+    }
+}
+
+// Excluir Licença
+if ($_SERVER['REQUEST_METHOD'] === 'GET' && isset($_GET['acao']) && $_GET['acao'] === 'excluir' && isset($_GET['id'])) {
+    $id_licenca_excluir = $_GET['id'];
+    try {
+        $stmt_dados_licenca = $pdo->prepare("SELECT codigo_licenca, produto_id, cliente_id FROM licencas WHERE id = :id");
+        $stmt_dados_licenca->execute(['id' => $id_licenca_excluir]);
+        $dados_licenca_excluida = $stmt_dados_licenca->fetch(PDO::FETCH_ASSOC);
+
+        $stmt = $pdo->prepare("DELETE FROM licencas WHERE id = :id");
+        $stmt->execute(['id' => $id_licenca_excluir]);
+        
+        if ($stmt->rowCount() > 0) {
+            registrar_log_admin(
+                $pdo,
+                "Exclusão de Licença",
+                "Licenca",
+                $id_licenca_excluir,
+                [
+                    'codigo_licenca_excluida' => $dados_licenca_excluida['codigo_licenca'] ?? 'N/A',
+                    'produto_id_excluido' => $dados_licenca_excluida['produto_id'] ?? 'N/A',
+                    'cliente_id_excluido' => $dados_licenca_excluida['cliente_id'] ?? 'N/A'
+                ]
+            );
+            $mensagem_feedback = '<div class="bg-green-500 bg-opacity-20 text-green-300 border border-green-700 px-4 py-3 rounded relative" role="alert">Licença excluída com sucesso!</div>';
+        } else {
+            $mensagem_feedback = '<div class="bg-yellow-500 bg-opacity-20 text-yellow-300 border border-yellow-700 px-4 py-3 rounded relative" role="alert">Licença não encontrada para exclusão.</div>';
+        }
+    } catch (PDOException $e) {
+        if (strpos($e->getMessage(), 'FOREIGN KEY constraint fails') !== false && strpos($e->getMessage(), 'Ativacoes') !== false) {
+             $mensagem_feedback = '<div class="bg-red-500 bg-opacity-20 text-red-300 border border-red-700 px-4 py-3 rounded relative" role="alert">Erro ao excluir licença: Esta licença possui ativações registradas e não pode ser excluída. Considere desativá-la.</div>';
+        } else {
+            $mensagem_feedback = '<div class="bg-red-500 bg-opacity-20 text-red-300 border border-red-700 px-4 py-3 rounded relative" role="alert">Erro ao excluir licença: ' . $e->getMessage() . '</div>';
+        }
+    }
+}
+
+// Preparar para Edição (para abrir o modal preenchido)
+if ($_SERVER['REQUEST_METHOD'] === 'GET' && isset($_GET['acao']) && $_GET['acao'] === 'editar' && isset($_GET['id'])) {
+    $id_licenca_editar = $_GET['id'];
+    $stmt = $pdo->prepare("SELECT * FROM licencas WHERE id = :id");
+    $stmt->execute(['id' => $id_licenca_editar]);
+    $licenca_para_editar = $stmt->fetch();
+    if ($licenca_para_editar) {
+        $edit_mode = true;
+    } else {
+        $mensagem_feedback = '<div class="bg-red-500 bg-opacity-20 text-red-300 border border-red-700 px-4 py-3 rounded relative" role="alert">Licença não encontrada para edição.</div>';
+        $edit_mode = false; 
+    }
+}
+
+// Buscar todas as licenças para listar
+$base_sql_licencas = "SELECT l.*, p.nome as nome_produto, cl.nome_cliente as nome_contato, 
+                 DATE_FORMAT(l.data_criacao, '%d/%m/%Y %H:%i') as data_criacao_fmt,
+                 DATE_FORMAT(l.data_inicio_validade, '%d/%m/%Y') as data_inicio_validade_fmt,
+                 DATE_FORMAT(l.data_termino_validade, '%d/%m/%Y') as data_termino_validade_fmt,
+                 DATE_FORMAT(l.ultimo_heartbeat, '%d/%m/%Y %H:%i') as ultimo_heartbeat_fmt,
+                 l.api_permite_reutilizacao_slot
+                 FROM licencas l
+                 JOIN produtos p ON l.produto_id = p.id
+                 JOIN clientes cl ON l.cliente_id = cl.id";
+
+$where_clauses = [];
+$params_filter = [];
+
+if (!empty($filtro_codigo)) {
+    $where_clauses[] = "l.codigo_licenca LIKE :codigo_licenca";
+    $params_filter['codigo_licenca'] = "%" . $filtro_codigo . "%";
+}
+if (!empty($filtro_produto_id)) {
+    $where_clauses[] = "l.produto_id = :produto_id";
+    $params_filter['produto_id'] = $filtro_produto_id;
+}
+if (!empty($filtro_cliente_id)) {
+    $where_clauses[] = "l.cliente_id = :cliente_id";
+    $params_filter['cliente_id'] = $filtro_cliente_id;
+}
+if (!empty($filtro_status)) {
+    $where_clauses[] = "l.status_licenca = :status_licenca";
+    $params_filter['status_licenca'] = $filtro_status;
+}
+if (!empty($filtro_tipo)) {
+    $where_clauses[] = "l.tipo_licenca = :filtro_tipo";
+    $params_filter['filtro_tipo'] = $filtro_tipo;
+}
+if (!empty($filtro_status_assinatura)) {
+    $where_clauses[] = "l.status_assinatura = :filtro_status_assinatura";
+    $params_filter['filtro_status_assinatura'] = $filtro_status_assinatura;
+}
+
+$sql_licencas = $base_sql_licencas;
+if (!empty($where_clauses)) {
+    $sql_licencas .= " WHERE " . implode(" AND ", $where_clauses);
+}
+$sql_licencas_sem_limit = $sql_licencas; // Guardar para contagem
+
+$stmt_licencas = $pdo->prepare($sql_licencas);
+$stmt_licencas->execute($params_filter);
+$licencas = $stmt_licencas->fetchAll();
+
+$page_title = 'Gerenciamento de Licenças';
+require_once __DIR__ . '/../includes/admin_header.php'; 
+
+// Contar total de registros com os filtros aplicados para paginação
+$sql_count_base = "SELECT COUNT(l.id) 
+                 FROM licencas l
+                 JOIN produtos p ON l.produto_id = p.id
+                 JOIN clientes cl ON l.cliente_id = cl.id";
+$sql_total_registros = $sql_count_base;
+if (!empty($where_clauses)) {
+    $sql_total_registros .= " WHERE " . implode(" AND ", $where_clauses);
+}
+$stmt_total = $pdo->prepare($sql_total_registros);
+$stmt_total->execute($params_filter);
+$total_registros = $stmt_total->fetchColumn();
+$total_paginas = ceil($total_registros / $limite_por_pagina);
+
+// Modificar a consulta principal para incluir LIMIT e OFFSET
+$sql_licencas_paginada = $sql_licencas_sem_limit . " ORDER BY l.data_criacao DESC LIMIT :limit OFFSET :offset";
+$stmt_licencas_paginada = $pdo->prepare($sql_licencas_paginada);
+
+// Bind dos parâmetros de filtro
+foreach ($params_filter as $key => $value) {
+    $stmt_licencas_paginada->bindValue($key, $value);
+}
+$stmt_licencas_paginada->bindValue(':limit', $limite_por_pagina, PDO::PARAM_INT);
+$stmt_licencas_paginada->bindValue(':offset', $offset, PDO::PARAM_INT);
+$stmt_licencas_paginada->execute();
+$licencas = $stmt_licencas_paginada->fetchAll();
+
+require_once __DIR__ . '/../includes/admin_sidebar.php';
+?>
+
+<!-- Conteúdo Principal da Página de Licenças -->
+<div id="mainContentArea" class="content flex-1 flex flex-col overflow-hidden">
+
+
+    <main class="flex-1 overflow-x-hidden overflow-y-auto bg-primary-dark p-6">
+        <div class="container mx-auto">
+
+            <?php if ($mensagem_feedback): ?>
+                 <div class="mb-4 p-4 rounded-md <?php echo strpos($mensagem_feedback, 'sucesso') !== false ? 'bg-green-500 bg-opacity-20 text-green-300 border border-green-700' : (strpos($mensagem_feedback, 'Nenhuma alteração') !== false ? 'bg-yellow-500 bg-opacity-20 text-yellow-300 border border-yellow-700' : 'bg-red-500 bg-opacity-20 text-red-300 border border-red-700'); ?>" role="alert">
+                    <?php echo $mensagem_feedback; ?>
+                </div>
+            <?php endif; ?>
+
+            <!-- Modal para Adicionar/Editar Licença -->
+            <div id="licenseModalOverlay" class="fixed inset-0 bg-black bg-opacity-75 hidden z-40 modal-overlay"></div>
+            <div id="licenseModal" class="fixed inset-0 flex items-center justify-center hidden z-50 p-4 modal-container">
+                <div class="bg-primary-light glass w-full max-w-4xl rounded-lg shadow-xl max-h-[90vh] flex flex-col">
+                    <div class="flex justify-between items-center p-6 border-b border-gray-700">
+                        <h3 id="licenseModalTitle" class="text-xl font-bold text-white"><?php echo $edit_mode ? 'Editar Licença' : 'Adicionar Nova Licença'; ?></h3>
+                        <button id="closeLicenseModal" type="button" class="text-gray-400 hover:text-white text-2xl">&times;</button>
+                    </div>
+                    <form id="licenseForm" action="licencas.php" method="POST" class="p-6 overflow-y-auto modal-body-scrollable flex-grow">
+                        <?php echo csrf_field(); ?>
+                        <input type="hidden" name="acao" id="formAcaoLicense" value="<?php echo $edit_mode ? 'editar' : 'adicionar'; ?>">
+                        <?php if ($edit_mode && $licenca_para_editar): ?>
+                            <input type="hidden" name="id_licenca" id="formIdLicense" value="<?php echo htmlspecialchars($licenca_para_editar['id']); ?>">
+                        <?php else: ?>
+                            <input type="hidden" name="id_licenca" id="formIdLicense" value="">
+                        <?php endif; ?>
+
+                        <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
+                            <div>
+                                <label class="block text-gray-400 mb-2" for="produto_id_lic_modal">Produto <span class="text-accent-red">*</span></label>
+                                <select id="produto_id_lic_modal" name="produto_id" class="input-field glass-light w-full px-4 py-2 rounded-lg focus:outline-none" required>
+                                    <option value="">Selecione um Produto</option>
+                                    <?php foreach ($produtos_disponiveis as $produto): ?>
+                                        <option value="<?php echo $produto['id']; ?>" <?php echo (isset($licenca_para_editar['produto_id']) && $licenca_para_editar['produto_id'] == $produto['id']) ? 'selected' : ''; ?>>
+                                            <?php echo htmlspecialchars($produto['nome'] . ($produto['versao'] ? ' - v' . $produto['versao'] : '')); ?>
+                                        </option>
+                                    <?php endforeach; ?>
+                                </select>
+                            </div>
+                            <div>
+                                <label class="block text-gray-400 mb-2" for="cliente_id_lic_modal">Cliente <span class="text-accent-red">*</span></label>
+                                <select id="cliente_id_lic_modal" name="cliente_id" class="input-field glass-light w-full px-4 py-2 rounded-lg focus:outline-none" required>
+                                    <option value="">Selecione um Cliente</option>
+                                    <?php foreach ($clientes_disponiveis as $cliente): ?>
+                                        <option value="<?php echo $cliente['id']; ?>" <?php echo (isset($licenca_para_editar['cliente_id']) && $licenca_para_editar['cliente_id'] == $cliente['id']) ? 'selected' : ''; ?>>
+                                            <?php echo htmlspecialchars($cliente['nome_contato'] . ($cliente['nome_empresa'] ? ' (' . $cliente['nome_empresa'] . ')' : '')); ?>
+                                        </option>
+                                    <?php endforeach; ?>
+                                </select>
+                            </div>
+                            <div>
+                                <label class="block text-gray-400 mb-2" for="codigo_licenca_lic_modal">
+                                    Código da Licença <?php echo $edit_mode ? '' : '(auto)'; ?>
+                                </label>
+                                <input class="input-field glass-light w-full px-4 py-2 rounded-lg focus:outline-none <?php echo $edit_mode ? 'bg-gray-700 cursor-not-allowed' : ''; ?>" id="codigo_licenca_lic_modal" name="codigo_licenca" type="text" value="<?php echo htmlspecialchars($licenca_para_editar['codigo_licenca'] ?? ''); ?>" <?php echo $edit_mode ? 'readonly' : ''; ?>>
+                            </div>
+                            <div>
+                                <label class="block text-gray-400 mb-2" for="tipo_licenca_lic_modal">Tipo de Licença <span class="text-accent-red">*</span></label>
+                                <select id="tipo_licenca_lic_modal" name="tipo_licenca" class="input-field glass-light w-full px-4 py-2 rounded-lg focus:outline-none" required>
+                                    <?php foreach ($tipos_licenca as $t): $val = is_array($t) ? $t['nome'] : $t; ?>
+                                        <option value="<?php echo htmlspecialchars($val); ?>" <?php echo (isset($licenca_para_editar['tipo_licenca']) && $licenca_para_editar['tipo_licenca'] == $val) ? 'selected' : ''; ?>>
+                                            <?php echo htmlspecialchars($val); ?>
+                                        </option>
+                                    <?php endforeach; ?>
+                                </select>
+                            </div>
+                            <div>
+                                <label class="block text-gray-400 mb-2" for="data_inicio_validade_lic_modal">Início da Validade</label>
+                                <input class="input-field glass-light w-full px-4 py-2 rounded-lg focus:outline-none" id="data_inicio_validade_lic_modal" name="data_inicio_validade" type="date" value="<?php echo htmlspecialchars($licenca_para_editar['data_inicio_validade'] ?? ''); ?>">
+                            </div>
+                            <div>
+                                <label class="block text-gray-400 mb-2" for="data_termino_validade_lic_modal">Término da Validade</label>
+                                <input class="input-field glass-light w-full px-4 py-2 rounded-lg focus:outline-none" id="data_termino_validade_lic_modal" name="data_termino_validade" type="date" value="<?php echo htmlspecialchars($licenca_para_editar['data_termino_validade'] ?? ''); ?>" placeholder="Vitalícia: deixar vazio">
+                            </div>
+                            <div>
+                                <label class="flex items-center text-gray-300 mt-6">
+                                    <input type="checkbox" id="vitalicia_lic_modal" name="vitalicia" value="1" class="form-checkbox h-5 w-5 text-accent-yellow rounded" <?php echo !empty($licenca_para_editar['vitalicia']) ? 'checked' : ''; ?>>
+                                    <span class="ml-2">Vitalícia (sem data de expiração)</span>
+                                </label>
+                            </div>
+                            <div>
+                                <label class="block text-gray-400 mb-2" for="versao_software_lic_modal">Versão software (vitalícia)</label>
+                                <input class="input-field glass-light w-full px-4 py-2 rounded-lg focus:outline-none" id="versao_software_lic_modal" name="versao_software_associada" type="text" placeholder="ex.: 1.x" value="<?php echo htmlspecialchars($licenca_para_editar['versao_software_associada'] ?? ''); ?>">
+                            </div>
+                            <div>
+                                <label class="block text-gray-400 mb-2" for="status_licenca_form_lic_modal">Status da Licença</label>
+                                <select id="status_licenca_form_lic_modal" name="status_licenca" class="input-field glass-light w-full px-4 py-2 rounded-lg focus:outline-none">
+                                    <?php foreach ($status_licenca_form as $status): ?>
+                                        <option value="<?php echo $status; ?>" <?php echo (isset($licenca_para_editar['status_licenca']) && $licenca_para_editar['status_licenca'] == $status) ? 'selected' : ($status == 'Pendente Ativação' && !$edit_mode ? 'selected' : ''); ?>>
+                                            <?php echo htmlspecialchars($status); ?>
+                                        </option>
+                                    <?php endforeach; ?>
+                                </select>
+                            </div>
+                            <div>
+                                <label class="block text-gray-400 mb-2" for="status_assinatura_lic_modal">Status assinatura</label>
+                                <select id="status_assinatura_lic_modal" name="status_assinatura" class="input-field glass-light w-full px-4 py-2 rounded-lg focus:outline-none">
+                                    <?php foreach ($status_assinatura_options as $k => $v): ?>
+                                        <option value="<?php echo htmlspecialchars($k); ?>" <?php echo (isset($licenca_para_editar['status_assinatura']) && $licenca_para_editar['status_assinatura'] === $k) ? 'selected' : ($k === 'ativa' && !$edit_mode ? 'selected' : ''); ?>><?php echo htmlspecialchars($v); ?></option>
+                                    <?php endforeach; ?>
+                                </select>
+                            </div>
+                            <div>
+                                <label class="block text-gray-400 mb-2" for="numero_usuarios_lic_modal">Nº de Usuários (limite)</label>
+                                <input class="input-field glass-light w-full px-4 py-2 rounded-lg focus:outline-none" id="numero_usuarios_lic_modal" name="numero_usuarios" type="number" min="0" value="<?php echo htmlspecialchars($licenca_para_editar['numero_usuarios'] ?? ''); ?>">
+                            </div>
+                            <div>
+                                <label class="block text-gray-400 mb-2" for="numero_ativacoes_permitidas_lic_modal">Nº Ativações/Instâncias</label>
+                                <input class="input-field glass-light w-full px-4 py-2 rounded-lg focus:outline-none" id="numero_ativacoes_permitidas_lic_modal" name="numero_ativacoes_permitidas" type="number" min="1" value="<?php echo htmlspecialchars($licenca_para_editar['numero_ativacoes_permitidas'] ?? '1'); ?>">
+                            </div>
+                            <div>
+                                <label class="block text-gray-400 mb-2" for="limite_processos_demo_lic_modal">Limite processos (demo)</label>
+                                <input class="input-field glass-light w-full px-4 py-2 rounded-lg focus:outline-none" id="limite_processos_demo_lic_modal" name="limite_processos_demo" type="number" min="0" value="<?php echo htmlspecialchars($licenca_para_editar['limite_processos_demo'] ?? ''); ?>">
+                            </div>
+                            <?php
+                            $modulos_licenca_quantidade = [];
+                            if ($edit_mode && !empty($licenca_para_editar['id'])) {
+                                try {
+                                    $st = $pdo->prepare("SELECT modulo_id, COALESCE(quantidade, 1) AS quantidade FROM licenca_modulos WHERE licenca_id = ?");
+                                    $st->execute([$licenca_para_editar['id']]);
+                                    while ($row = $st->fetch(PDO::FETCH_ASSOC)) {
+                                        $modulos_licenca_quantidade[(int)$row['modulo_id']] = (int)$row['quantidade'];
+                                    }
+                                } catch (PDOException $e) { }
+                            }
+                            ?>
+                            <div class="lg:col-span-3">
+                                <label class="block text-gray-400 mb-2">Módulos habilitados (entitlement) <a href="modulos.php" class="text-sm text-yellow-500 hover:text-yellow-400 ml-2">Gerenciar módulos</a></label>
+                                <p class="text-gray-500 text-sm mb-2">Selecione o produto para carregar os módulos disponíveis. Marque os que deseja incluir na licença e informe a quantidade.</p>
+                                <div id="licencaModulosContainer" class="border border-gray-600 rounded-lg p-3 min-h-[80px] bg-gray-800/50">
+                                    <p class="text-gray-500 text-sm" id="licencaModulosPlaceholder">Selecione um produto acima para carregar os módulos.</p>
+                                    <div id="licencaModulosGrid" class="hidden overflow-x-auto">
+                                        <table class="w-full text-sm text-gray-300">
+                                            <thead><tr class="border-b border-gray-600"><th class="text-left py-2 px-2">Módulo</th><th class="text-left py-2 px-2 w-20">Incluir</th><th class="text-left py-2 px-2 w-24">Quantidade</th></tr></thead>
+                                            <tbody id="licencaModulosGridBody"></tbody>
+                                        </table>
+                                    </div>
+                                </div>
+                            </div>
+                            <script>
+                            window.licencaModulosPreload = <?php echo json_encode($modulos_licenca_quantidade); ?>;
+                            window.licencaProdutoIdPreload = <?php echo json_encode($edit_mode && isset($licenca_para_editar['produto_id']) ? (int)$licenca_para_editar['produto_id'] : 0); ?>;
+                            </script>
+                             <div class="lg:col-span-3">
+                                <label class="block text-gray-400 mb-2" for="observacoes_lic_modal">Observações</label>
+                                <textarea class="input-field glass-light w-full px-4 py-2 rounded-lg focus:outline-none" id="observacoes_lic_modal" name="observacoes" placeholder="Detalhes adicionais, termos específicos, etc."><?php echo htmlspecialchars($licenca_para_editar['observacoes'] ?? ''); ?></textarea>
+                            </div>
+                            <div class="lg:col-span-3">
+                                <label class="flex items-center text-gray-300">
+                                    <input type="checkbox" id="api_permite_reutilizacao_slot_modal" name="api_permite_reutilizacao_slot" value="1" class="form-checkbox h-5 w-5 text-accent-yellow rounded focus:ring-accent-yellow focus:ring-opacity-50" 
+                                        <?php echo (isset($licenca_para_editar['api_permite_reutilizacao_slot']) && $licenca_para_editar['api_permite_reutilizacao_slot'] || !isset($licenca_para_editar['api_permite_reutilizacao_slot']) && !$edit_mode) ? 'checked' : ''; ?>>
+                                    <span class="ml-2">Permitir reutilização de slot via API</span>
+                                </label>
+                            </div>
+                        </div>
+                        <div class="mt-6 pt-6 border-t border-gray-700 flex items-center justify-end space-x-3">
+                            <button type="button" id="cancelLicenseModal" class="glass-light hover:bg-gray-700 text-gray-300 font-medium py-2 px-4 rounded-lg transition">
+                                Cancelar
+                            </button>
+                            <button id="submitLicenseFormButton" class="bg-gradient-to-r from-accent-yellow to-accent-orange text-primary-dark px-6 py-2 rounded-lg font-medium hover:opacity-90 transition" type="submit">
+                                <i class="fas <?php echo $edit_mode ? 'fa-save' : 'fa-plus-circle'; ?> mr-2"></i>
+                                <?php echo $edit_mode ? 'Atualizar Licença' : 'Adicionar Licença'; ?>
+                            </button>
+                        </div>
+                    </form>
+                </div>
+            </div>
+
+            <!-- Modal para Adicionar Licenças em Lote -->
+            <div id="batchLicenseModalOverlay" class="fixed inset-0 bg-black bg-opacity-75 hidden z-40 modal-overlay"></div>
+            <div id="batchLicenseModal" class="fixed inset-0 flex items-center justify-center hidden z-50 p-4 modal-container">
+                <div class="bg-primary-light glass w-full max-w-3xl rounded-lg shadow-xl max-h-[90vh] flex flex-col">
+                    <div class="flex justify-between items-center p-6 border-b border-gray-700">
+                        <h3 id="batchLicenseModalTitle" class="text-xl font-bold text-white">Gerar Licenças em Lote</h3>
+                        <button id="closeBatchLicenseModal" type="button" class="text-gray-400 hover:text-white text-2xl">&times;</button>
+                    </div>
+                    <form id="batchLicenseForm" action="licencas.php" method="POST" class="p-6 overflow-y-auto modal-body-scrollable flex-grow">
+                        <?php echo csrf_field(); ?>
+                        <input type="hidden" name="acao" value="adicionar_lote">
+                        <div class="grid grid-cols-1 md:grid-cols-2 gap-6">
+                            <div>
+                                <label class="block text-gray-400 mb-2" for="produto_id_lote_modal">Produto <span class="text-accent-red">*</span></label>
+                                <select id="produto_id_lote_modal" name="produto_id_lote" class="input-field glass-light w-full px-4 py-2 rounded-lg focus:outline-none" required>
+                                    <option value="">Selecione um Produto</option>
+                                    <?php foreach ($produtos_disponiveis as $produto): ?>
+                                        <option value="<?php echo $produto['id']; ?>"><?php echo htmlspecialchars($produto['nome'] . ($produto['versao'] ? ' - v' . $produto['versao'] : '')); ?></option>
+                                    <?php endforeach; ?>
+                                </select>
+                            </div>
+                            <div>
+                                <label class="block text-gray-400 mb-2" for="cliente_id_lote_modal">Cliente <span class="text-accent-red">*</span></label>
+                                <select id="cliente_id_lote_modal" name="cliente_id_lote" class="input-field glass-light w-full px-4 py-2 rounded-lg focus:outline-none" required>
+                                    <option value="">Selecione um Cliente</option>
+                                    <?php foreach ($clientes_disponiveis as $cliente): ?>
+                                        <option value="<?php echo $cliente['id']; ?>"><?php echo htmlspecialchars($cliente['nome_contato'] . ($cliente['nome_empresa'] ? ' (' . $cliente['nome_empresa'] . ')' : '')); ?></option>
+                                    <?php endforeach; ?>
+                                </select>
+                            </div>
+                            <div>
+                                <label class="block text-gray-400 mb-2" for="quantidade_lote_modal">Quantidade <span class="text-accent-red">*</span></label>
+                                <input class="input-field glass-light w-full px-4 py-2 rounded-lg focus:outline-none" id="quantidade_lote_modal" name="quantidade_lote" type="number" min="1" value="10" required>
+                            </div>
+                            <div>
+                                <label class="block text-gray-400 mb-2" for="tipo_licenca_lote_modal">Tipo de Licença <span class="text-accent-red">*</span></label>
+                                <select id="tipo_licenca_lote_modal" name="tipo_licenca_lote" class="input-field glass-light w-full px-4 py-2 rounded-lg focus:outline-none" required>
+                                    <?php foreach ($tipos_licenca as $t): $val = is_array($t) ? $t['nome'] : $t; ?><option value="<?php echo htmlspecialchars($val); ?>"><?php echo htmlspecialchars($val); ?></option><?php endforeach; ?>
+                                </select>
+                            </div>
+                            <div>
+                                <label class="block text-gray-400 mb-2" for="data_inicio_validade_lote_modal">Início da Validade</label>
+                                <input class="input-field glass-light w-full px-4 py-2 rounded-lg focus:outline-none" id="data_inicio_validade_lote_modal" name="data_inicio_validade_lote" type="date">
+                            </div>
+                            <div>
+                                <label class="block text-gray-400 mb-2" for="data_termino_validade_lote_modal">Término da Validade</label>
+                                <input class="input-field glass-light w-full px-4 py-2 rounded-lg focus:outline-none" id="data_termino_validade_lote_modal" name="data_termino_validade_lote" type="date">
+                            </div>
+                            <div>
+                                <label class="block text-gray-400 mb-2" for="status_licenca_lote_modal">Status Inicial</label>
+                                <select id="status_licenca_lote_modal" name="status_licenca_lote" class="input-field glass-light w-full px-4 py-2 rounded-lg focus:outline-none">
+                                    <?php foreach ($status_licenca_form as $status): ?><option value="<?php echo $status; ?>" <?php echo ($status == 'Pendente Ativação') ? 'selected' : ''; ?>><?php echo htmlspecialchars($status); ?></option><?php endforeach; ?>
+                                </select>
+                            </div>
+                            <div>
+                                <label class="block text-gray-400 mb-2" for="numero_usuarios_lote_modal">Nº de Usuários</label>
+                                <input class="input-field glass-light w-full px-4 py-2 rounded-lg focus:outline-none" id="numero_usuarios_lote_modal" name="numero_usuarios_lote" type="number" min="1">
+                            </div>
+                            <div>
+                                <label class="block text-gray-400 mb-2" for="numero_ativacoes_permitidas_lote_modal">Nº Ativações Permitidas</label>
+                                <input class="input-field glass-light w-full px-4 py-2 rounded-lg focus:outline-none" id="numero_ativacoes_permitidas_lote_modal" name="numero_ativacoes_permitidas_lote" type="number" min="1" value="1">
+                            </div>
+                            <div class="md:col-span-2">
+                                <label class="block text-gray-400 mb-2" for="observacoes_lote_modal">Observações (para todas)</label>
+                                <textarea class="input-field glass-light w-full px-4 py-2 rounded-lg focus:outline-none" id="observacoes_lote_modal" name="observacoes_lote" placeholder="Será aplicada a todas as licenças geradas neste lote."></textarea>
+                            </div>
+                            <div class="md:col-span-2">
+                                <label class="block text-gray-400 mb-2">Módulos (para todas do lote)</label>
+                                <p class="text-gray-500 text-sm mb-2">Selecione o produto para carregar os módulos. Marque e defina a quantidade para cada licença do lote.</p>
+                                <div id="batchModulosContainer" class="border border-gray-600 rounded-lg p-3 min-h-[60px] bg-gray-800/50">
+                                    <p class="text-gray-500 text-sm" id="batchModulosPlaceholder">Selecione um produto para carregar os módulos.</p>
+                                    <div id="batchModulosGrid" class="hidden overflow-x-auto">
+                                        <table class="w-full text-sm text-gray-300">
+                                            <thead><tr class="border-b border-gray-600"><th class="text-left py-2 px-2">Módulo</th><th class="text-left py-2 px-2 w-20">Incluir</th><th class="text-left py-2 px-2 w-24">Quantidade</th></tr></thead>
+                                            <tbody id="batchModulosGridBody"></tbody>
+                                        </table>
+                                    </div>
+                                </div>
+                            </div>
+                            <div class="md:col-span-2">
+                                <label class="flex items-center text-gray-300">
+                                    <input type="checkbox" id="api_permite_reutilizacao_slot_lote_modal" name="api_permite_reutilizacao_slot_lote" value="1" class="form-checkbox h-5 w-5 text-accent-yellow rounded focus:ring-accent-yellow focus:ring-opacity-50" checked>
+                                    <span class="ml-2">Permitir reutilização de slot via API (para todas no lote)</span>
+                                </label>
+                            </div>
+                        </div>
+                        <div class="mt-6 pt-6 border-t border-gray-700 flex items-center justify-end space-x-3">
+                            <button type="button" id="cancelBatchLicenseModal" class="glass-light hover:bg-gray-700 text-gray-300 font-medium py-2 px-4 rounded-lg transition">Cancelar</button>
+                            <button id="submitBatchLicenseFormButton" class="bg-gradient-to-r from-blue-500 to-indigo-600 text-white px-6 py-2 rounded-lg font-medium hover:opacity-90 transition" type="submit">
+                                <i class="fas fa-layer-group mr-2"></i> Gerar Lote de Licenças
+                            </button>
+                        </div>
+                    </form>
+                </div>
+            </div>
+
+            <!-- Modal para Detalhes da Licença com iFrame -->
+            <div id="licenseDetailsModalOverlay" class="fixed inset-0 bg-black bg-opacity-75 hidden z-40 modal-overlay"></div>
+            <div id="licenseDetailsModal" class="fixed inset-0 flex items-center justify-center hidden z-50 p-4 modal-container">
+                <div class="bg-primary-light glass w-full max-w-6xl rounded-lg shadow-xl h-[90vh] flex flex-col">
+                    <div class="flex justify-between items-center p-4 border-b border-gray-700">
+                        <h3 id="licenseDetailsModalTitle" class="text-xl font-bold text-white">Detalhes da Licença</h3>
+                        <button id="closeLicenseDetailsModal" type="button" class="text-gray-400 hover:text-white text-2xl">&times;</button>
+                    </div>
+                    <div class="flex-grow p-2">
+                        <iframe id="licenseDetailsFrame" src="about:blank" class="w-full h-full border-0 rounded-b-lg"></iframe>
+                    </div>
+                </div>
+            </div>
+
+            <!-- License Management Section -->
+            <div class="glass p-6 rounded-lg mb-8">
+                <div class="flex justify-between items-center mb-6">
+                    <h2 class="text-xl font-bold text-white"><i class="fas fa-key mr-2 text-yellow-500"></i> Gerenciamento de Licenças</h2>
+                    <div class="flex space-x-3">
+                        <button id="addLicenseButton" class="bg-gradient-to-r from-yellow-500 to-orange-500 text-black px-4 py-2 rounded-lg font-medium hover:opacity-90 transition">
+                            <i class="fas fa-plus mr-2"></i> Nova Licença
+                        </button>
+                        <button id="addBatchLicenseButton" class="bg-gradient-to-r from-blue-500 to-indigo-600 text-white px-6 py-2 rounded-lg font-medium hover:opacity-90 transition">
+                            <i class="fas fa-layer-group mr-2"></i> Gerar em Lote
+                        </button>
+                    </div>
+                </div>
+
+                <!-- Tabs -->
+                <div class="border-b border-gray-700 mb-6">
+                    <div class="flex space-x-8">
+                        <button onclick="window.location.href='licencas.php'" class="pb-2 font-medium <?php echo empty($filtro_status) ? 'tab-active text-yellow-500' : 'text-gray-400 hover:text-yellow-500'; ?> transition">Todas</button>
+                        <button onclick="window.location.href='licencas.php?filtro_status=Ativa'" class="pb-2 font-medium <?php echo ($filtro_status === 'Ativa') ? 'tab-active text-yellow-500' : 'text-gray-400 hover:text-yellow-500'; ?> transition">Ativas</button>
+                        <button onclick="window.location.href='licencas.php?filtro_status=Pendente Ativação'" class="pb-2 font-medium <?php echo ($filtro_status === 'Pendente Ativação') ? 'tab-active text-yellow-500' : 'text-gray-400 hover:text-yellow-500'; ?> transition">Pendente Ativação</button>
+                        <button onclick="window.location.href='licencas.php?filtro_status=Expirada'" class="pb-2 font-medium <?php echo ($filtro_status === 'Expirada') ? 'tab-active text-yellow-500' : 'text-gray-400 hover:text-yellow-500'; ?> transition">Expiradas</button>
+                        <!-- Adicionar lógica para "Expirando" e "Personalizadas" se necessário -->
+                    </div>
+                </div>
+
+                <!-- Search and Filter -->
+                <form action="licencas.php" method="GET">
+                    <div class="flex flex-col md:flex-row justify-between items-center mb-6 space-y-4 md:space-y-0">
+                        <div class="relative w-full md:w-1/3">
+                            <input type="text" name="filtro_codigo" placeholder="Buscar por código da licença..." class="input-field glass-light w-full pl-10 pr-4 py-2 rounded-lg focus:outline-none text-gray-300" value="<?php echo htmlspecialchars($filtro_codigo); ?>">
+                            <i class="fas fa-search absolute left-3 top-3 text-gray-500"></i>
+                        </div>
+                        <div class="flex flex-wrap md:flex-nowrap space-x-0 md:space-x-4 space-y-4 md:space-y-0 w-full md:w-auto">
+                            <select name="filtro_produto_id" class="input-field glass-light px-4 py-2 rounded-lg focus:outline-none text-gray-300 w-full md:w-auto">
+                                <option value="" class="bg-gray-800">Todos os Produtos</option>
+                                <?php foreach ($produtos_disponiveis as $produto): ?>
+                                    <option value="<?php echo $produto['id']; ?>" <?php echo ($filtro_produto_id == $produto['id']) ? 'selected' : ''; ?> class="bg-gray-800">
+                                        <?php echo htmlspecialchars($produto['nome'] . ($produto['versao'] ? ' - v' . $produto['versao'] : '')); ?>
+                                    </option>
+                                <?php endforeach; ?>
+                            </select>
+                            <select name="filtro_cliente_id" class="input-field glass-light px-4 py-2 rounded-lg focus:outline-none text-gray-300 w-full md:w-auto">
+                                <option value="" class="bg-gray-800">Todos os Clientes</option>
+                                <?php foreach ($clientes_disponiveis as $cliente): ?>
+                                    <option value="<?php echo $cliente['id']; ?>" <?php echo ($filtro_cliente_id == $cliente['id']) ? 'selected' : ''; ?> class="bg-gray-800">
+                                        <?php echo htmlspecialchars($cliente['nome_contato'] . ($cliente['nome_empresa'] ? ' (' . $cliente['nome_empresa'] . ')' : '')); ?>
+                                    </option>
+                                <?php endforeach; ?>
+                            </select>
+                             <select name="filtro_status" class="input-field glass-light px-4 py-2 rounded-lg focus:outline-none text-gray-300 w-full md:w-auto">
+                                <?php foreach ($status_licenca_options as $value => $label): ?>
+                                    <option value="<?php echo $value; ?>" <?php echo ($filtro_status === $value) ? 'selected' : ''; ?> class="bg-gray-800"><?php echo htmlspecialchars($label); ?></option>
+                                <?php endforeach; ?>
+                            </select>
+                            <select name="filtro_tipo" class="input-field glass-light px-4 py-2 rounded-lg focus:outline-none text-gray-300 w-full md:w-auto">
+                                <option value="" class="bg-gray-800">Todos os tipos</option>
+                                <?php foreach ($tipos_licenca as $t): $val = is_array($t) ? $t['nome'] : $t; ?>
+                                    <option value="<?php echo htmlspecialchars($val); ?>" <?php echo $filtro_tipo === $val ? 'selected' : ''; ?> class="bg-gray-800"><?php echo htmlspecialchars($val); ?></option>
+                                <?php endforeach; ?>
+                            </select>
+                            <select name="filtro_status_assinatura" class="input-field glass-light px-4 py-2 rounded-lg focus:outline-none text-gray-300 w-full md:w-auto">
+                                <option value="" class="bg-gray-800">Status assinatura</option>
+                                <?php foreach ($status_assinatura_options as $k => $v): ?>
+                                    <option value="<?php echo htmlspecialchars($k); ?>" <?php echo $filtro_status_assinatura === $k ? 'selected' : ''; ?> class="bg-gray-800"><?php echo htmlspecialchars($v); ?></option>
+                                <?php endforeach; ?>
+                            </select>
+                            <!-- O select "Ordenar por" precisaria de lógica PHP no backend para funcionar -->
+                            <select class="input-field glass-light px-4 py-2 rounded-lg focus:outline-none text-gray-300 w-full md:w-auto" disabled title="Funcionalidade de ordenação a ser implementada">
+                                <option class="bg-gray-800">Ordenar por...</option>
+                                <option class="bg-gray-800">Data de Expiração</option>
+                                <option class="bg-gray-800">Data de Criação</option>
+                                <option class="bg-gray-800">Nome do Cliente</option>
+                            </select>
+                        </div>
+                    </div>
+                     <div class="flex justify-end space-x-2 mt-4" style="padding-bottom: 10px;">
+                        <button class="bg-gradient-to-r from-yellow-500 to-orange-500 text-black font-bold py-2 px-4 rounded-lg hover:opacity-90 transition" type="submit">
+                            <i class="fas fa-filter mr-1"></i> Aplicar Filtros
+                        </button>
+                        <a href="licencas.php" class="glass-light hover:bg-gray-700 text-gray-300 font-bold py-2 px-4 rounded-lg transition">
+                            Limpar
+                        </a>
+                    </div>
+                </form>
+
+                <div></div>
+
+                <!-- Tabela de Listagem de Licenças -->
+                <div class="glass-light rounded-lg overflow-hidden mb-8">
+                    <div class="overflow-x-auto">
+                        <table class="w-full">
+                            <thead>
+                                <tr class="border-b border-gray-700 text-gray-300">
+                                    <th class="text-left py-3 px-4 text-xs font-medium uppercase tracking-wider">ID</th>
+                                    <th class="text-left py-3 px-4 text-xs font-medium uppercase tracking-wider">Licença</th>
+                                    <th class="text-left py-3 px-4 text-xs font-medium uppercase tracking-wider">Cliente</th>
+                                    <th class="text-left py-3 px-4 text-xs font-medium uppercase tracking-wider">Produto</th>
+                                    <th class="text-left py-3 px-4 text-xs font-medium uppercase tracking-wider">Tipo</th>
+                                    <th class="text-left py-3 px-4 text-xs font-medium uppercase tracking-wider">Status</th>
+                                    <th class="text-left py-3 px-4 text-xs font-medium uppercase tracking-wider">Expiração</th>
+                                    <th class="text-left py-3 px-4 text-xs font-medium uppercase tracking-wider">Ativações</th>
+                                    <th class="text-left py-3 px-4 text-xs font-medium uppercase tracking-wider">Ações</th>
+                                </tr>
+                            </thead>
+                            <tbody class="text-gray-300">
+                                <?php if (empty($licencas)): ?>
+                                    <tr class="border-b border-gray-700 table-row">
+                                        <td colspan="9" class="py-3 px-4 text-center text-gray-400">
+                                            Nenhuma licença encontrada com os filtros aplicados.
+                                        </td>
+                                    </tr>
+                                <?php else: ?>
+                                    <?php foreach ($licencas as $licenca): ?>
+                                    <tr class="border-b border-gray-700 table-row">
+                                        <td class="py-3 px-4 text-xs"><?php echo htmlspecialchars($licenca['id']); ?></td>
+                                        <td class="py-3 px-4 font-medium text-xs font-mono"><?php echo htmlspecialchars($licenca['codigo_licenca']); ?></td>
+                                        <td class="py-3 px-4 text-xs"><?php echo htmlspecialchars($licenca['nome_contato']); ?></td>
+                                        <td class="py-3 px-4 text-xs"><?php echo htmlspecialchars($licenca['nome_produto']); ?></td>
+                                        <td class="py-3 px-4 text-xs"><?php echo htmlspecialchars($licenca['tipo_licenca']); ?></td>
+                                        <td class="py-3 px-4 text-xs">
+                                            <span class="px-2 py-1 rounded-full text-xs
+                                                <?php
+                                                switch ($licenca['status_licenca']) {
+                                                    case 'Ativa': echo 'text-green-400 bg-green-500/10'; break;
+                                                    case 'Pendente Ativação': echo 'text-yellow-400 bg-yellow-500/10'; break;
+                                                    case 'Expirada': echo 'text-red-400 bg-red-500/10'; break;
+                                                    case 'Cancelada': case 'Bloqueada': case 'Desativada': echo 'text-gray-400 bg-gray-500/10'; break;
+                                                    default: echo 'text-blue-400 bg-blue-500/10'; break;
+                                                }
+                                                ?>">
+                                                <?php echo htmlspecialchars($licenca['status_licenca']); ?>
+                                            </span>
+                                        </td>
+                                        <td class="py-3 px-4 text-xs"><?php echo $licenca['data_termino_validade_fmt'] ?? 'N/A'; ?></td>
+                                        <td class="py-3 px-4 text-xs text-center">
+                                            <?php echo (int)$licenca['numero_ativacoes_realizadas']; ?>/<?php echo (int)$licenca['numero_ativacoes_permitidas']; ?>
+                                        </td>
+                                        <td class="py-3 px-4 text-xs">
+                                            <button type="button" onclick="openLicenseDetailsModal(<?php echo $licenca['id']; ?>, '<?php echo htmlspecialchars(addslashes($licenca['codigo_licenca'])); ?>')" class="text-blue-400 hover:text-blue-300 mr-3" title="Ver Detalhes">
+                                                <i class="fas fa-eye"></i>
+                                            </button>
+                                            <!--
+
+                                            <a href="licencas.php?acao=editar&id=<?php echo $licenca['id']; ?>" class="text-blue-400 hover:text-blue-300 mr-3" title="Detalhes">
+                                                <i class="fas fa-eye"></i>
+                                            </a>
+                                            -->
+
+                                            <a href="licencas.php?acao=editar&id=<?php echo $licenca['id']; ?>" class="text-yellow-400 hover:text-yellow-300 mr-3" title="Editar">
+                                                <i class="fas fa-edit"></i>
+                                            </a>
+                                            <a href="licencas.php?acao=excluir&id=<?php echo $licenca['id']; ?>" class="text-red-400 hover:text-red-300" onclick="return confirm('Tem certeza que deseja excluir esta licença? Esta ação geralmente não é recomendada e pode ser irreversível.');" title="Excluir">
+                                                <i class="fas fa-trash"></i>
+                                            </a>
+                                        </td>
+                                    </tr>
+                                    <?php endforeach; ?>
+                                <?php endif; ?>
+                            </tbody>
+                        </table>
+                    </div>   
+                </div>
+
+                <!-- Paginação -->
+                <?php if ($total_paginas > 1): ?>
+                <div class="flex justify-between items-center mt-4 p-4 border-t border-gray-700">
+                    <div class="text-sm text-gray-400">
+                        Página <?php echo $pagina_atual; ?> de <?php echo $total_paginas; ?> (Total de <?php echo $total_registros; ?> licenças)
+                    </div>
+                    <div class="flex items-center space-x-1">
+                        <?php
+                        $query_params_pagination = $_GET; 
+                        unset($query_params_pagination['pagina']); 
+                        $query_string_pagination = http_build_query($query_params_pagination);
+                        $base_url_pagination = htmlspecialchars($_SERVER['PHP_SELF']) . "?" . $query_string_pagination . (empty($query_string_pagination) ? '' : '&') . "pagina=";
+                        ?>
+                        <?php if ($pagina_atual > 1): ?>
+                            <a href="<?php echo $base_url_pagination . ($pagina_atual - 1); ?>" class="glass-light px-3 py-1 rounded-lg hover:bg-gray-700 transition text-gray-300"><i class="fas fa-chevron-left"></i></a>
+                        <?php else: ?>
+                            <button class="glass-light px-3 py-1 rounded-lg cursor-not-allowed text-gray-500" disabled><i class="fas fa-chevron-left"></i></button>
+                        <?php endif; ?>
+                        <?php for ($i = 1; $i <= $total_paginas; $i++): ?>
+                            <a href="<?php echo $base_url_pagination . $i; ?>" class="<?php echo ($i == $pagina_atual) ? 'bg-yellow-500 text-black' : 'glass-light text-gray-300 hover:bg-gray-700'; ?> px-3 py-1 rounded-lg font-medium transition"><?php echo $i; ?></a>
+                        <?php endfor; // Correção: Era endif, mudado para endfor ?>
+                        <?php if ($pagina_atual < $total_paginas): ?>
+                            <a href="<?php echo $base_url_pagination . ($pagina_atual + 1); ?>" class="glass-light px-3 py-1 rounded-lg hover:bg-gray-700 transition text-gray-300"><i class="fas fa-chevron-right"></i></a>
+                        <?php else: ?>
+                            <button class="glass-light px-3 py-1 rounded-lg cursor-not-allowed text-gray-500" disabled><i class="fas fa-chevron-right"></i></button>
+                        <?php endif; ?>
+                    </div>
+                </div>
+                <?php endif; ?>                    
+                    
+                </div>
+   
+            </div>
+
+
+        </div>
+    </main>
+</div>
+
+<?php
+require_once __DIR__ . '/../includes/admin_footer.php';
+?>
+
+<?php
+if (isset($_GET['acao']) && $_GET['acao'] == 'editar' && isset($licenca_para_editar) && $licenca_para_editar) {
+    echo "<script>document.addEventListener('DOMContentLoaded', () => { if(typeof window.openLicenseModalInEditMode === 'function') window.openLicenseModalInEditMode(); });</script>";
+}
+?>
+
+<script>
+var LICENCAS_AJAX_BASE = '<?php echo rtrim(str_replace("\\", "/", dirname($_SERVER["SCRIPT_NAME"])), "/"); ?>';
+document.addEventListener('DOMContentLoaded', function() {
+    // Lógica para o modal de Geração em Lote (usar mesma convenção do admin_modals: overlay opacity + classe open)
+    const addBatchLicenseButton = document.getElementById('addBatchLicenseButton');
+    const batchLicenseModalOverlay = document.getElementById('batchLicenseModalOverlay');
+    const batchLicenseModal = document.getElementById('batchLicenseModal');
+    const closeBatchLicenseModal = document.getElementById('closeBatchLicenseModal');
+    const cancelBatchLicenseModal = document.getElementById('cancelBatchLicenseModal');
+    const batchLicenseForm = document.getElementById('batchLicenseForm');
+
+    function openBatchLicenseModal() {
+        if (!batchLicenseModal || !batchLicenseModalOverlay) return;
+        batchLicenseForm.reset();
+        const apiReusoLoteCheckbox = document.getElementById('api_permite_reutilizacao_slot_lote_modal');
+        if (apiReusoLoteCheckbox) apiReusoLoteCheckbox.checked = true;
+        batchLicenseModalOverlay.classList.remove('hidden');
+        batchLicenseModalOverlay.style.opacity = '1';
+        batchLicenseModal.classList.remove('hidden');
+        requestAnimationFrame(function() { batchLicenseModal.classList.add('open'); });
+    }
+
+    function closeTheBatchLicenseModal() {
+        if (!batchLicenseModal) return;
+        batchLicenseModal.classList.remove('open');
+        batchLicenseModalOverlay.style.opacity = '0';
+        setTimeout(function() {
+            batchLicenseModalOverlay.classList.add('hidden');
+            batchLicenseModal.classList.add('hidden');
+        }, 300);
+    }
+
+    addBatchLicenseButton?.addEventListener('click', openBatchLicenseModal);
+    closeBatchLicenseModal?.addEventListener('click', closeTheBatchLicenseModal);
+    cancelBatchLicenseModal?.addEventListener('click', closeTheBatchLicenseModal);
+    batchLicenseModalOverlay?.addEventListener('click', closeTheBatchLicenseModal);
+
+    // Carregar módulos do produto (grid com quantidade)
+    function loadModulosGrid(produtoId, placeholderId, gridId, bodyId, inputName, prefill) {
+        const placeholder = document.getElementById(placeholderId);
+        const grid = document.getElementById(gridId);
+        const body = document.getElementById(bodyId);
+        if (!placeholder || !grid || !body) return;
+        if (!produtoId) {
+            placeholder.classList.remove('hidden');
+            placeholder.textContent = 'Selecione um produto acima para carregar os módulos.';
+            grid.classList.add('hidden');
+            body.innerHTML = '';
+            return;
+        }
+        placeholder.textContent = 'Carregando...';
+        placeholder.classList.remove('hidden');
+        grid.classList.add('hidden');
+        var base = (typeof LICENCAS_AJAX_BASE !== 'undefined' ? LICENCAS_AJAX_BASE : '') + '/ajax_handlers/get_modulos_produto.php';
+        fetch(base + '?produto_id=' + encodeURIComponent(produtoId))
+            .then(function(r) { return r.json(); })
+            .then(function(modulos) {
+                body.innerHTML = '';
+                if (!modulos || modulos.length === 0) {
+                    placeholder.textContent = 'Nenhum módulo disponível para este produto. Associe módulos ao produto em Produtos > Editar.';
+                    placeholder.classList.remove('hidden');
+                    grid.classList.add('hidden');
+                    return;
+                }
+                placeholder.classList.add('hidden');
+                grid.classList.remove('hidden');
+                modulos.forEach(function(m) {
+                    const qty = (prefill && prefill[m.id]) ? prefill[m.id] : 1;
+                    const tr = document.createElement('tr');
+                    tr.className = 'border-b border-gray-600';
+                    tr.innerHTML = '<td class="py-2 px-2">' + escapeHtml(m.nome) + '</td>' +
+                        '<td class="py-2 px-2"><label class="flex items-center"><input type="checkbox" class="modulo-incluir form-checkbox h-4 w-4 text-accent-yellow rounded" data-modulo-id="' + m.id + '" ' + (qty >= 1 ? 'checked' : '') + '><span class="ml-1">Incluir</span></label></td>' +
+                        '<td class="py-2 px-2"><input type="number" min="0" value="' + (qty >= 0 ? qty : 1) + '" name="' + inputName + '[' + m.id + ']" class="modulo-qty input-field glass-light w-16 px-2 py-1 rounded text-sm" data-modulo-id="' + m.id + '"></input></td>';
+                    body.appendChild(tr);
+                    const cb = tr.querySelector('.modulo-incluir');
+                    const inp = tr.querySelector('.modulo-qty');
+                    cb.addEventListener('change', function() { inp.value = this.checked ? (inp.value || '1') : '0'; });
+                });
+            })
+            .catch(function() {
+                placeholder.textContent = 'Erro ao carregar módulos. Tente novamente.';
+                placeholder.classList.remove('hidden');
+                grid.classList.add('hidden');
+            });
+    }
+    function escapeHtml(s) { const d = document.createElement('div'); d.textContent = s; return d.innerHTML; }
+
+    // Antes de enviar o formulário de licença, sincronizar quantidade com checkbox (garante que módulos desmarcados enviem 0)
+    function syncLicencaModulosBeforeSubmit() {
+        const body = document.getElementById('licencaModulosGridBody');
+        if (!body) return;
+        body.querySelectorAll('tr').forEach(function(tr) {
+            const cb = tr.querySelector('.modulo-incluir');
+            const inp = tr.querySelector('.modulo-qty');
+            if (cb && inp) inp.value = cb.checked ? (inp.value || '1') : '0';
+        });
+    }
+    const licenseForm = document.getElementById('licenseForm');
+    if (licenseForm) {
+        licenseForm.addEventListener('submit', function() {
+            syncLicencaModulosBeforeSubmit();
+        });
+    }
+    function syncBatchModulosBeforeSubmit() {
+        const body = document.getElementById('batchModulosGridBody');
+        if (!body) return;
+        body.querySelectorAll('tr').forEach(function(tr) {
+            const cb = tr.querySelector('.modulo-incluir');
+            const inp = tr.querySelector('.modulo-qty');
+            if (cb && inp) inp.value = cb.checked ? (inp.value || '1') : '0';
+        });
+    }
+    const batchLicenseForm = document.getElementById('batchLicenseForm');
+    if (batchLicenseForm) {
+        batchLicenseForm.addEventListener('submit', function() {
+            syncBatchModulosBeforeSubmit();
+        });
+    }
+
+    const produtoIdLicModal = document.getElementById('produto_id_lic_modal');
+    if (produtoIdLicModal) {
+        produtoIdLicModal.addEventListener('change', function() {
+            const pid = this.value ? parseInt(this.value, 10) : 0;
+            const prefill = (window.licencaProdutoIdPreload && pid === window.licencaProdutoIdPreload && window.licencaModulosPreload) ? window.licencaModulosPreload : null;
+            loadModulosGrid(pid, 'licencaModulosPlaceholder', 'licencaModulosGrid', 'licencaModulosGridBody', 'modulos_quantidade', prefill);
+        });
+        if (window.licencaProdutoIdPreload && produtoIdLicModal.value) {
+            const pid = parseInt(produtoIdLicModal.value, 10);
+            loadModulosGrid(pid, 'licencaModulosPlaceholder', 'licencaModulosGrid', 'licencaModulosGridBody', 'modulos_quantidade', window.licencaModulosPreload || null);
+        }
+    }
+
+    const produtoIdLoteModal = document.getElementById('produto_id_lote_modal');
+    if (produtoIdLoteModal) {
+        produtoIdLoteModal.addEventListener('change', function() {
+            const pid = this.value ? parseInt(this.value, 10) : 0;
+            loadModulosGrid(pid, 'batchModulosPlaceholder', 'batchModulosGrid', 'batchModulosGridBody', 'modulos_quantidade_lote', null);
+        });
+    }
+
+    function openBatchLicenseModalReset() {
+        document.getElementById('batchModulosPlaceholder').classList.remove('hidden');
+        document.getElementById('batchModulosPlaceholder').textContent = 'Selecione um produto para carregar os módulos.';
+        document.getElementById('batchModulosGrid').classList.add('hidden');
+        document.getElementById('batchModulosGridBody').innerHTML = '';
+    }
+    addBatchLicenseButton?.addEventListener('click', openBatchLicenseModalReset);
+
+    // --- Modal de Detalhes da Licença (iFrame) ---
+    const licenseDetailsModalOverlay = document.getElementById('licenseDetailsModalOverlay');
+    const licenseDetailsModal = document.getElementById('licenseDetailsModal');
+    const closeLicenseDetailsModalBtn = document.getElementById('closeLicenseDetailsModal');
+    const licenseDetailsModalTitle = document.getElementById('licenseDetailsModalTitle');
+    const licenseDetailsFrame = document.getElementById('licenseDetailsFrame');
+
+    function openLicenseDetailsModal(licencaId, codigoLicenca) {
+        if (!licenseDetailsModal || !licenseDetailsFrame || !licenseDetailsModalOverlay) return;
+        licenseDetailsModalTitle.textContent = 'Detalhes da Licença: ';
+        var detailUrl = 'licenca_detalhes.php?id=' + encodeURIComponent(licencaId) + '&view=modal';
+        licenseDetailsFrame.src = detailUrl;
+        licenseDetailsModalOverlay.classList.remove('hidden');
+        licenseDetailsModalOverlay.style.opacity = '1';
+        licenseDetailsModal.classList.remove('hidden');
+        requestAnimationFrame(function() { licenseDetailsModal.classList.add('open'); });
+    }
+
+    function closeTheLicenseDetailsModal() {
+        if (!licenseDetailsModal) return;
+        licenseDetailsModal.classList.remove('open');
+        if (licenseDetailsModalOverlay) licenseDetailsModalOverlay.style.opacity = '0';
+        setTimeout(function() {
+            if (licenseDetailsModalOverlay) licenseDetailsModalOverlay.classList.add('hidden');
+            licenseDetailsModal.classList.add('hidden');
+            if (licenseDetailsFrame) licenseDetailsFrame.src = 'about:blank';
+        }, 300);
+    }
+
+    closeLicenseDetailsModalBtn?.addEventListener('click', closeTheLicenseDetailsModal);
+    licenseDetailsModalOverlay?.addEventListener('click', closeTheLicenseDetailsModal);
+
+    window.openLicenseDetailsModal = openLicenseDetailsModal;
+
+    // Ao abrir "Nova Licença", disparar carregamento de módulos se o produto já estiver selecionado (ex.: após reset pode ter valor em alguns navegadores)
+    var addLicenseBtn = document.getElementById('addLicenseButton');
+    if (addLicenseBtn && document.getElementById('produto_id_lic_modal')) {
+        addLicenseBtn.addEventListener('click', function() {
+            setTimeout(function() {
+                var sel = document.getElementById('produto_id_lic_modal');
+                if (sel && sel.value) {
+                    var pid = parseInt(sel.value, 10);
+                    if (pid) loadModulosGrid(pid, 'licencaModulosPlaceholder', 'licencaModulosGrid', 'licencaModulosGridBody', 'modulos_quantidade', null);
+                }
+            }, 100);
+        });
+    }
+});
+</script>

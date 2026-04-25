@@ -1,0 +1,817 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Manual do Sistema - X2X License Manager</title>
+    <link rel="icon" href="favicon.ico" type="image/x-icon">
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0/css/all.min.css">
+    <script type="module">
+        import mermaid from 'https://cdn.jsdelivr.net/npm/mermaid@10/dist/mermaid.esm.min.mjs';
+        mermaid.initialize({ startOnLoad: true, theme: 'neutral' });
+    </script>
+    <style>
+        body { font-family: 'Inter', sans-serif; scroll-behavior: smooth; }
+        .mermaid { background: white; padding: 20px; border-radius: 8px; display: flex; justify-content: center; }
+        .mermaid .cluster rect { stroke-dasharray: 8 4; }
+        .mermaid .cluster text { font-weight: 600; }
+        h2 { border-bottom: 2px solid #e5e7eb; padding-bottom: 0.5rem; margin-top: 2rem; margin-bottom: 1rem; }
+        .nav-link:hover { color: #3b82f6; text-decoration: underline; }
+    </style>
+</head>
+<body class="bg-gray-50 text-gray-800">
+
+    <!-- Sidebar / Navegação -->
+    <div class="flex h-screen overflow-hidden">
+        <aside class="w-64 bg-gray-900 text-white flex-shrink-0 hidden md:flex flex-col">
+            <div class="p-6 text-xl font-bold border-b border-gray-700">
+                X2X Docs
+            </div>
+            <nav class="flex-1 overflow-y-auto p-4 space-y-2">
+                <a href="#visao-geral" class="block py-2 px-4 rounded hover:bg-gray-800 transition">Visão Geral</a>
+                <a href="#arquitetura" class="block py-2 px-4 rounded hover:bg-gray-800 transition">Arquitetura Técnica</a>
+                <a href="#diagrama-er" class="block py-2 px-4 rounded hover:bg-gray-800 transition">Diagrama ER (Banco)</a>
+                <a href="#fluxograma" class="block py-2 px-4 rounded hover:bg-gray-800 transition">Fluxo de Validação</a>
+                <a href="#casos-uso" class="block py-2 px-4 rounded hover:bg-gray-800 transition">Casos de Uso</a>
+                <a href="#funcionalidades" class="block py-2 px-4 rounded hover:bg-gray-800 transition">Funcionalidades</a>
+                <a href="#dashboard" class="block py-2 px-4 rounded hover:bg-gray-800 transition">Dashboard Admin</a>
+                <a href="#portal-cliente" class="block py-2 px-4 rounded hover:bg-gray-800 transition">Portal do Cliente</a>
+                <a href="#relatorio-cliente" class="block py-2 px-4 rounded hover:bg-gray-800 transition">Relatório por Cliente</a>
+                <a href="#conexao-ambiente" class="block py-2 px-4 rounded hover:bg-gray-800 transition">Conexão e Ambiente</a>
+                <a href="#poc-license-client" class="block py-2 px-4 rounded hover:bg-gray-800 transition">POC License Client</a>
+                <a href="#menu-painel" class="block py-2 px-4 rounded hover:bg-gray-800 transition">Menu do Painel</a>
+                <a href="#instalacao" class="block py-2 px-4 rounded hover:bg-gray-800 transition">Instalação e Config</a>
+            </nav>
+            <div class="p-4 border-t border-gray-700 flex justify-center items-center">
+                <img src="assets/img/logo.png" alt="Logo" class="max-w-full h-auto" style="max-height: 56px;">
+            </div>
+        </aside>
+
+        <!-- Conteúdo Principal -->
+        <main class="flex-1 overflow-y-auto p-8">
+            
+            <!-- Cabeçalho -->
+            <header class="mb-10">
+                <h1 class="text-4xl font-bold text-blue-900 mb-2">X2X License Manager</h1>
+                <p class="text-lg text-gray-600">Manual Técnico, Arquitetura e Guia de Funcionalidades.</p>
+            </header>
+
+            <!-- Visão Geral -->
+            <section id="visao-geral" class="mb-12">
+                <h2 class="text-2xl font-bold text-gray-800">1. Visão Geral do Projeto</h2>
+                <p class="mb-4">
+                    O <strong>X2X License Manager</strong> é um sistema centralizado para gestão, distribuição e validação de licenças de software. 
+                    Ele permite que administradores gerenciem produtos, clientes e regras de licenciamento; oferece um <strong>Portal do Cliente</strong> para auto-atendimento (licenças, renovação, download de pacotes, perfil); e fornece uma API robusta para que as aplicações clientes validem suas licenças remotamente.
+                </p>
+                <div class="bg-blue-50 border-l-4 border-blue-500 p-4">
+                    <p class="font-bold">Objetivos Principais:</p>
+                    <ul class="list-disc ml-5 mt-2">
+                        <li>Proteger a propriedade intelectual de softwares distribuídos.</li>
+                        <li>Controlar o ciclo de vida das licenças (criação, expiração, revogação).</li>
+                        <li>Monitorar o uso através de logs de auditoria e heartbeats.</li>
+                        <li>Gerenciar atualizações de software via upload de pacotes.</li>
+                    </ul>
+                </div>
+            </section>
+
+            <!-- Arquitetura -->
+            <section id="arquitetura" class="mb-12">
+                <h2 class="text-2xl font-bold text-gray-800">2. Arquitetura Técnica</h2>
+                <div class="grid grid-cols-1 md:grid-cols-2 gap-6">
+                    <div class="bg-white p-6 rounded shadow">
+                        <h3 class="font-bold text-lg mb-3 text-blue-600">Backend</h3>
+                        <ul class="list-disc ml-5 space-y-1">
+                            <li><strong>Linguagem:</strong> PHP (Vanilla/Nativo) 7.4+.</li>
+                            <li><strong>Banco de Dados:</strong> MySQL / MariaDB.</li>
+                            <li><strong>Conexão:</strong> PDO (PHP Data Objects) para segurança e abstração.</li>
+                            <li><strong>E-mail:</strong> PHPMailer para notificações SMTP.</li>
+                            <li><strong>API:</strong> RESTful (Endpoints JSON).</li>
+                        </ul>
+                    </div>
+                    <div class="bg-white p-6 rounded shadow">
+                        <h3 class="font-bold text-lg mb-3 text-green-600">Frontend</h3>
+                        <ul class="list-disc ml-5 space-y-1">
+                            <li><strong>Estrutura:</strong> HTML5 Semântico.</li>
+                            <li><strong>Estilização:</strong> Tailwind CSS (CDN).</li>
+                            <li><strong>Ícones:</strong> FontAwesome.</li>
+                            <li><strong>Interatividade:</strong> JavaScript (Vanilla).</li>
+                            <li><strong>Documentação API:</strong> Swagger UI (OpenAPI).</li>
+                        </ul>
+                    </div>
+                </div>
+            </section>
+
+            <!-- Diagrama ER -->
+            <section id="diagrama-er" class="mb-12">
+                <h2 class="text-2xl font-bold text-gray-800">3. Modelo de Dados (Diagrama ER)</h2>
+                <p class="mb-4">Abaixo está a representação das principais entidades do banco de dados e seus relacionamentos, inferidos a partir do código fonte (PDO).</p>
+                
+                <div class="mermaid shadow-lg border border-gray-200">
+                    erDiagram
+                        USUARIOS ||--o| CLIENTES : "gerencia/associa"
+                        CLIENTES ||--o{ LICENCAS : "possui"
+                        EMPRESAS ||--o{ CLIENTES : "pertence"
+                        PRODUTOS ||--o{ LICENCAS : "define"
+                        LICENCAS ||--o{ ATIVACOES : "permite"
+                        API_LOGS }|--|| LICENCAS : "registra tentativa"
+                        
+                        USUARIOS {
+                            int id PK
+                            string nome_usuario
+                            string email
+                            string senha_hash
+                            enum tipo_usuario "admin, cliente"
+                            int cliente_id_associado FK
+                        }
+
+                        PRODUTOS {
+                            int id PK
+                            string nome
+                            string versao
+                            string pacote_instalacao
+                            boolean ativo
+                        }
+
+                        LICENCAS {
+                            int id PK
+                            string codigo_licenca
+                            date data_inicio
+                            date data_termino
+                            int max_ativacoes
+                            enum status "Ativa, Expirada, Revogada"
+                        }
+
+                        ATIVACOES {
+                            int id PK
+                            string hardware_id
+                            string ip_origem
+                            datetime ultimo_heartbeat
+                            enum status "ativa, revogada"
+                        }
+
+                        CONFIGURACOES {
+                            string chave_config PK
+                            string valor_config
+                        }
+                </div>
+            </section>
+
+            <!-- Fluxograma -->
+            <section id="fluxograma" class="mb-12">
+                <h2 class="text-2xl font-bold text-gray-800">4. Fluxo de Validação de Licença (API)</h2>
+                <p class="mb-4">Este diagrama ilustra como o sistema processa uma requisição de validação de licença vinda de um software cliente.</p>
+                
+                <div class="mermaid shadow-lg border border-gray-200">
+                    sequenceDiagram
+                        participant ClientApp as Aplicação Cliente
+                        participant API as API LicenseManager
+                        participant DB as Banco de Dados
+                        participant Log as Audit/Log
+
+                        ClientApp->>API: POST /check_license (Key, HWID)
+                        API->>DB: Busca Licença pela Key
+                        
+                        alt Licença Não Encontrada
+                            DB-->>API: Null
+                            API->>Log: Registra Falha
+                            API-->>ClientApp: 404 / Inválida
+                        else Licença Encontrada
+                            DB-->>API: Dados da Licença
+                            API->>API: Verifica Validade (Data) & Status
+                            
+                            alt Expirada ou Bloqueada
+                                API-->>ClientApp: 403 / Expirada
+                            else Válida
+                                API->>DB: Busca Ativação (LicençaID + HWID)
+                                alt Ativação Existe
+                                    API->>DB: Atualiza Heartbeat
+                                    API-->>ClientApp: 200 OK (Válida)
+                                else Nova Ativação
+                                    API->>API: Verifica Limite de Ativações
+                                    alt Limite Atingido
+                                        API-->>ClientApp: 403 / Limite Excedido
+                                    else Limite OK
+                                        API->>DB: Insere Nova Ativação (HWID)
+                                        API-->>ClientApp: 200 OK (Ativada)
+                                    end
+                                end
+                            end
+                        end
+                </div>
+            </section>
+
+            <!-- Casos de Uso -->
+            <section id="casos-uso" class="mb-12">
+                <h2 class="text-2xl font-bold text-gray-800">5. Casos de Uso</h2>
+                <div class="overflow-x-auto">
+                    <table class="min-w-full bg-white border border-gray-300 rounded-lg">
+                        <thead class="bg-gray-100">
+                            <tr>
+                                <th class="py-3 px-4 text-left font-semibold text-gray-700">Ator</th>
+                                <th class="py-3 px-4 text-left font-semibold text-gray-700">Caso de Uso</th>
+                                <th class="py-3 px-4 text-left font-semibold text-gray-700">Descrição</th>
+                            </tr>
+                        </thead>
+                        <tbody class="divide-y divide-gray-200">
+                            <tr>
+                                <td class="py-3 px-4 font-medium">Administrador</td>
+                                <td class="py-3 px-4">Gerenciar Produtos</td>
+                                <td class="py-3 px-4">Criar, editar e excluir produtos. Fazer upload de pacotes de instalação (.zip, .exe).</td>
+                            </tr>
+                            <tr>
+                                <td class="py-3 px-4 font-medium">Administrador</td>
+                                <td class="py-3 px-4">Gerenciar Usuários</td>
+                                <td class="py-3 px-4">Criar contas de acesso ao painel, definir se é Admin ou Cliente, redefinir senhas.</td>
+                            </tr>
+                            <tr>
+                                <td class="py-3 px-4 font-medium">Administrador</td>
+                                <td class="py-3 px-4">Gerenciar Licenças</td>
+                                <td class="py-3 px-4">Gerar novas chaves, definir validade, revogar ativações específicas (Hardware ID).</td>
+                            </tr>
+                            <tr>
+                                <td class="py-3 px-4 font-medium">Administrador</td>
+                                <td class="py-3 px-4">Configurar Sistema</td>
+                                <td class="py-3 px-4">Ajustar configurações SMTP, URL base da API e regras de notificação.</td>
+                            </tr>
+                            <tr>
+                                <td class="py-3 px-4 font-medium">Administrador</td>
+                                <td class="py-3 px-4">Gerenciar Módulos</td>
+                                <td class="py-3 px-4">Cadastrar módulos (entitlements) dos produtos para uso em licenças (ex.: Captura, OCR, BPMN).</td>
+                            </tr>
+                            <tr>
+                                <td class="py-3 px-4 font-medium">Administrador</td>
+                                <td class="py-3 px-4">Precificação</td>
+                                <td class="py-3 px-4">Definir preços por produto e tipo de licença; preços add-on por módulo; preços de módulos por produto (licença Personalizada).</td>
+                            </tr>
+                            <tr>
+                                <td class="py-3 px-4 font-medium">Administrador</td>
+                                <td class="py-3 px-4">Impostos e encargos</td>
+                                <td class="py-3 px-4">Cadastrar impostos e encargos aplicáveis (percentual ou valor fixo) para cálculo comercial.</td>
+                            </tr>
+                            <tr>
+                                <td class="py-3 px-4 font-medium">Administrador</td>
+                                <td class="py-3 px-4">Manutenção e suporte</td>
+                                <td class="py-3 px-4">Configurar percentuais de manutenção evolutiva e suporte sobre produto/licença conforme acordo comercial.</td>
+                            </tr>
+                            <tr>
+                                <td class="py-3 px-4 font-medium">Administrador</td>
+                                <td class="py-3 px-4">Relatório por cliente</td>
+                                <td class="py-3 px-4">Visualizar produto(s), licença(s) e valor por cliente com filtros (cliente, produto, status, validade), paginação (10/25/50/100) e colunas de valor de referência, módulos, impostos e manutenção/suporte.</td>
+                            </tr>
+                            <tr>
+                                <td class="py-3 px-4 font-medium">Administrador</td>
+                                <td class="py-3 px-4">Gerenciar Empresas</td>
+                                <td class="py-3 px-4">Cadastrar empresas (razão social, nome fantasia, CNPJ, inscrições). Vincular clientes a empresas para organização e relatórios.</td>
+                            </tr>
+                            <tr>
+                                <td class="py-3 px-4 font-medium">Administrador</td>
+                                <td class="py-3 px-4">Logs da API</td>
+                                <td class="py-3 px-4">Consultar histórico de requisições à API (endpoint, método, IP, status HTTP, chave/hardware tentados, resposta). Filtros e paginação.</td>
+                            </tr>
+                            <tr>
+                                <td class="py-3 px-4 font-medium">Cliente</td>
+                                <td class="py-3 px-4">Acessar Portal</td>
+                                <td class="py-3 px-4">Login com nome de usuário e senha no Portal do Cliente; acesso ao Dashboard e Minhas Licenças.</td>
+                            </tr>
+                            <tr>
+                                <td class="py-3 px-4 font-medium">Cliente</td>
+                                <td class="py-3 px-4">Visualizar licenças e ativações</td>
+                                <td class="py-3 px-4">Listar licenças com filtros (código, produto, status) e paginação; ver detalhes da licença e lista de ativações (Hardware ID, data, IP, ativa/inativa).</td>
+                            </tr>
+                            <tr>
+                                <td class="py-3 px-4 font-medium">Cliente</td>
+                                <td class="py-3 px-4">Solicitar Renovação</td>
+                                <td class="py-3 px-4">Iniciar processo de renovação de licença via Portal do Cliente (Minhas Licenças ou Detalhes da licença), quando elegível.</td>
+                            </tr>
+                            <tr>
+                                <td class="py-3 px-4 font-medium">Cliente</td>
+                                <td class="py-3 px-4">Desativar ativação (liberar slot)</td>
+                                <td class="py-3 px-4">Na tela de detalhes da licença, desativar uma máquina (HWID) para liberar o slot, se a licença permitir reutilização.</td>
+                            </tr>
+                            <tr>
+                                <td class="py-3 px-4 font-medium">Cliente</td>
+                                <td class="py-3 px-4">Baixar pacote de instalação</td>
+                                <td class="py-3 px-4">Baixar o arquivo de instalação do produto (quando disponível) a partir de Minhas Licenças ou Detalhes da licença.</td>
+                            </tr>
+                            <tr>
+                                <td class="py-3 px-4 font-medium">Cliente</td>
+                                <td class="py-3 px-4">Meu Perfil</td>
+                                <td class="py-3 px-4">Atualizar dados do contato (nome, e-mail, telefone) e alterar senha de acesso ao portal.</td>
+                            </tr>
+                            <tr>
+                                <td class="py-3 px-4 font-medium">Sistema (Cron/Auto)</td>
+                                <td class="py-3 px-4">Notificar Expiração</td>
+                                <td class="py-3 px-4">Enviar e-mails automáticos para clientes com licenças próximas do vencimento.</td>
+                            </tr>
+                            <tr>
+                                <td class="py-3 px-4 font-medium">API</td>
+                                <td class="py-3 px-4">Logar Auditoria</td>
+                                <td class="py-3 px-4">Registrar todas as tentativas de validação, IPs de origem e respostas da API.</td>
+                            </tr>
+                        </tbody>
+                    </table>
+                </div>
+            </section>
+
+            <!-- Funcionalidades Detalhadas -->
+            <section id="funcionalidades" class="mb-12">
+                <h2 class="text-2xl font-bold text-gray-800">6. Funcionalidades Detalhadas</h2>
+
+                <div class="space-y-6">
+                    <!-- Autenticação -->
+                    <div class="bg-white p-6 rounded-lg border-l-4 border-purple-500 shadow-sm">
+                        <h3 class="text-xl font-bold mb-2">6.1 Autenticação e Segurança</h3>
+                        <p class="text-gray-700 mb-2">
+                            O sistema utiliza sessões PHP nativas. As senhas são armazenadas utilizando <code>password_hash</code> (Bcrypt).
+                        </p>
+                        <ul class="list-disc ml-5 text-gray-600">
+                            <li><strong>Login:</strong> Validação de e-mail e senha.</li>
+                            <li><strong>Recuperação de Senha:</strong> Envio de token único via e-mail (PHPMailer) com validade de 1 hora.</li>
+                            <li><strong>Proteção:</strong> Bloqueio de acesso direto a arquivos PHP sem sessão ativa.</li>
+                        </ul>
+                    </div>
+
+                    <!-- Produtos -->
+                    <div class="bg-white p-6 rounded-lg border-l-4 border-yellow-500 shadow-sm">
+                        <h3 class="text-xl font-bold mb-2">6.2 Gestão de Produtos</h3>
+                        <p class="text-gray-700 mb-2">
+                            Módulo responsável pelo cadastro dos softwares que serão licenciados.
+                        </p>
+                        <ul class="list-disc ml-5 text-gray-600">
+                            <li><strong>Upload de Arquivos:</strong> Suporte a arquivos grandes (até 500MB configurado) para instaladores (.msi, .exe, .zip).</li>
+                            <li><strong>Versionamento:</strong> Controle de versão do produto para distribuição de updates.</li>
+                            <li><strong>Armazenamento:</strong> Arquivos salvos em <code>/uploads/pacotes/</code> com nomes sanitizados.</li>
+                        </ul>
+                    </div>
+
+                    <!-- Licenças -->
+                    <div class="bg-white p-6 rounded-lg border-l-4 border-green-500 shadow-sm">
+                        <h3 class="text-xl font-bold mb-2">6.3 Gestão de Licenças e Ativações</h3>
+                        <p class="text-gray-700 mb-2">
+                            O núcleo do sistema. Permite vincular um Produto a um Cliente através de uma Licença.
+                        </p>
+                        <ul class="list-disc ml-5 text-gray-600">
+                            <li><strong>Controle de Hardware:</strong> A licença é amarrada ao Hardware ID da máquina do cliente na primeira ativação.</li>
+                            <li><strong>Revogação:</strong> O admin pode "desvincular" uma máquina (revogar ativação) para permitir que o cliente instale em outro PC.</li>
+                            <li><strong>Visualização:</strong> Detalhes completos com histórico de heartbeats e IPs.</li>
+                            <li><strong>Módulos por licença:</strong> Na criação e edição de licença, a grid de módulos do produto permite marcar ou <strong>desmarcar</strong> "Incluir" e informar a quantidade por módulo. O estado desmarcado (módulo não incluído) é <strong>salvo corretamente</strong>; ao reabrir a licença para edição, os módulos não incluídos aparecem com checkbox desmarcado e quantidade 0.</li>
+                            <li><strong>Exclusão de licença:</strong> A exclusão é feita mediante <strong>modal de confirmação</strong> (não mais o diálogo nativo do navegador). O usuário visualiza o código da licença no modal e confirma; a ação é enviada via <strong>POST</strong> e o registro é <strong>efetivamente excluído</strong> do banco. Mensagem de sucesso ou erro é exibida após o redirecionamento.</li>
+                        </ul>
+                    </div>
+
+                    <!-- Configurações -->
+                    <div class="bg-white p-6 rounded-lg border-l-4 border-gray-500 shadow-sm">
+                        <h3 class="text-xl font-bold mb-2">6.4 Configurações do Sistema</h3>
+                        <p class="text-gray-700 mb-2">
+                            Painel central para ajustes globais sem necessidade de mexer no código.
+                        </p>
+                        <ul class="list-disc ml-5 text-gray-600">
+                            <li><strong>SMTP:</strong> Configuração dinâmica de host, porta, usuário e senha para envio de e-mails.</li>
+                            <li><strong>API URL:</strong> Definição da URL base para geração de links.</li>
+                            <li><strong>Auditoria:</strong> Logs de alterações nas configurações são salvos no banco.</li>
+                        </ul>
+                    </div>
+
+                    <!-- Módulos (entitlement) -->
+                    <div class="bg-white p-6 rounded-lg border-l-4 border-amber-600 shadow-sm">
+                        <h3 class="text-xl font-bold mb-2">6.5 Gestão de Módulos (entitlement)</h3>
+                        <p class="text-gray-700 mb-2">
+                            Cadastro de módulos/funcionalidades dos produtos (ex.: Captura, Workflow Designer, OCR, BPMN). Os módulos são vinculados às licenças para definir quais recursos estão habilitados (licenças tipo Personalizada ou Demonstração).
+                        </p>
+                        <ul class="list-disc ml-5 text-gray-600">
+                            <li><strong>CRUD de módulos:</strong> Código, nome, descrição e status ativo.</li>
+                            <li><strong>Vinculação:</strong> No cadastro/edição de licença, o administrador seleciona os módulos habilitados.</li>
+                            <li><strong>API:</strong> O endpoint de validação retorna <code>modulos_habilitados</code> / <code>entitlements</code> para o software cliente.</li>
+                        </ul>
+                    </div>
+
+                    <!-- Precificação e licenciamento comercial -->
+                    <div class="bg-white p-6 rounded-lg border-l-4 border-amber-700 shadow-sm">
+                        <h3 class="text-xl font-bold mb-2">6.6 Precificação e licenciamento comercial</h3>
+                        <p class="text-gray-700 mb-2">
+                            Conjunto de telas para suportar o licenciamento comercial: precificação por produto, preços de módulos por produto, impostos/encargos e percentuais de manutenção/suporte, além do relatório de valor por cliente.
+                        </p>
+                        <ul class="list-disc ml-5 text-gray-600">
+                            <li><strong>Precificação por produto:</strong> Regras de preço por produto cadastrado, tipo de licença e faixa opcional (ex.: 1–10 usuários). Preços add-on por módulo e preços de módulos por produto (para licença Personalizada).</li>
+                            <li><strong>Impostos e encargos:</strong> Cadastro de itens percentuais ou valor fixo (ex.: ISS, PIS), com aplicabilidade (geral, produto, licença, módulo).</li>
+                            <li><strong>Manutenção e suporte:</strong> Regras com percentual sobre a base (produto ou licença), conforme acordo comercial.</li>
+                            <li><strong>Relatório por cliente:</strong> Listagem de produto(s), licença(s) e valor por cliente, com valor de referência, módulos, impostos e manutenção/suporte aplicados e total. Filtros por cliente, produto, status da licença e intervalo de validade (de/até). Paginação configurável (10, 25, 50 ou 100 registros por página). Ver seção <a href="#relatorio-cliente" class="text-blue-600 hover:underline">6.13 Relatório por Cliente (detalhado)</a>.</li>
+                        </ul>
+                        <p class="text-sm text-gray-500 mt-2">Migrations: <code>db/run_migration_precificacao.php</code> e <code>db/run_migration_licenciamento_comercial.php</code>. Documentação: <code>docs/PRECIFICACAO.md</code>, <code>docs/LICENCIAMENTO_COMERCIAL.md</code>.</p>
+                    </div>
+
+                    <!-- Portal do Cliente (completo) -->
+                    <div id="portal-cliente" class="bg-white p-6 rounded-lg border-l-4 border-orange-500 shadow-sm">
+                        <h3 class="text-xl font-bold mb-2">6.7 Portal do Cliente</h3>
+                        <p class="text-gray-700 mb-4">
+                            Interface web dedicada para que os <strong>usuários finais (clientes)</strong> visualizem e gerenciem suas licenças, solicitem renovações, baixem pacotes de instalação e atualizem seu perfil, sem acesso ao painel administrativo.
+                        </p>
+
+                        <h4 class="font-bold text-gray-800 mt-4 mb-2">Acesso e autenticação</h4>
+                        <ul class="list-disc ml-5 text-gray-600 space-y-1">
+                            <li><strong>URL base:</strong> <code>/portal/</code>. O arquivo <code>portal/index.php</code> redireciona para <code>portal/login.php</code>.</li>
+                            <li><strong>Login:</strong> Nome de usuário e senha. Apenas usuários com <code>tipo_usuario = 'cliente'</code> e <code>ativo = 1</code> podem acessar; o usuário deve estar associado a um cliente (<code>cliente_id_associado</code>). Senhas validadas com <code>password_verify</code> (hash no banco).</li>
+                            <li><strong>Pós-login:</strong> A sessão armazena <code>cliente_usuario_id</code>, <code>cliente_id_associado</code>, <code>cliente_nome_cliente</code>, <code>cliente_email_cliente</code>, <code>cliente_nome_usuario</code>. Se existir <code>redirect_url_portal</code>, o usuário é redirecionado para a URL que tentou acessar; caso contrário, vai para o Dashboard. <code>data_ultimo_login</code> do usuário é atualizada.</li>
+                            <li><strong>Proteção de páginas:</strong> O <code>portal_header.php</code> exige <code>$_SESSION['cliente_usuario_id']</code>. Se não houver sessão de cliente, a URL solicitada é guardada em <code>redirect_url_portal</code> e o usuário é enviado para o login.</li>
+                        </ul>
+
+                        <h4 class="font-bold text-gray-800 mt-4 mb-2">Navegação e usabilidade</h4>
+                        <ul class="list-disc ml-5 text-gray-600 space-y-1">
+                            <li><strong>Navbar superior:</strong> Nome da aplicação (configurável em Configurações: <code>nome_aplicacao</code>), links “Dashboard” e “Minhas Licenças”, e dropdown do usuário com “Meu Perfil” e “Sair”. No mobile, menu em hambúrguer com os mesmos itens.</li>
+                            <li><strong>Layout:</strong> Estilos com Tailwind CSS e tema “glass” (fundos semitransparentes). Título da página e nome do cliente no cabeçalho. Área de conteúdo com <code>portal_content_area</code>; rodapé via <code>portal_footer.php</code>.</li>
+                            <li><strong>Feedback:</strong> Mensagens de sucesso, erro, aviso ou informação após ações (solicitação de renovação, desativação de ativação, atualização de perfil, alteração de senha), exibidas no topo da página e limpas após exibição.</li>
+                            <li><strong>Segurança:</strong> Tokens CSRF em formulários (login, solicitação de renovação, desativação de HWID, atualização de perfil e senha). Validação de que a licença ou ativação pertence ao <code>cliente_id_associado</code> antes de qualquer alteração.</li>
+                        </ul>
+
+                        <h4 class="font-bold text-gray-800 mt-4 mb-2">Dashboard do cliente (<code>portal/dashboard.php</code>)</h4>
+                        <p class="text-gray-700 mb-2">Resumo em cards com contagens referentes apenas às licenças do cliente logado:</p>
+                        <ul class="list-disc ml-5 text-gray-600 space-y-1">
+                            <li>Total de licenças; licenças ativas (Ativa/Renovada e data de término válida); licenças expirando nos próximos X dias (configurável em <code>dias_notificacao_expiracao</code>); licenças pendentes de ativação; licenças desativadas; licenças bloqueadas; licenças expiradas (por data); total de solicitações de renovação do cliente. Cards podem usar destaque visual (ex.: animação) quando há itens expirando.</li>
+                        </ul>
+
+                        <h4 class="font-bold text-gray-800 mt-4 mb-2">Minhas Licenças (<code>portal/minhas_licencas.php</code>)</h4>
+                        <ul class="list-disc ml-5 text-gray-600 space-y-1">
+                            <li><strong>Listagem:</strong> Todas as licenças do cliente com produto, versão, código da licença, datas de início e término de validade, status real (considerando data de expiração), número de ativações ativas e status da última solicitação de renovação (se houver). Ordenação por data de criação (mais recentes primeiro).</li>
+                            <li><strong>Filtros:</strong> Busca por código da licença (LIKE); filtro por produto (dropdown com produtos que o cliente possui licença); filtro por status (Pendente Ativação, Ativa, Renovada, Expirada, Cancelada, Desativada, Bloqueada). Submissão por GET para permitir links e paginação com filtros preservados.</li>
+                            <li><strong>Paginação:</strong> 10 registros por página; links “Anterior” e “Próximo” e indicador “Página X de Y”.</li>
+                            <li><strong>Ações por licença:</strong> Botão/link “Ver detalhes” (abre <code>licenca_detalhes.php?id=</code>); botão “Solicitar renovação” quando a licença é elegível (expirada ou com validade dentro da janela de renovação; não vitalícia); link de <strong>download do pacote de instalação</strong> (quando o produto tem <code>pacote_instalacao</code>), apontando para <code>/uploads/pacotes/</code>.</li>
+                        </ul>
+
+                        <h4 class="font-bold text-gray-800 mt-4 mb-2">Detalhes da licença (<code>portal/licenca_detalhes.php</code>)</h4>
+                        <ul class="list-disc ml-5 text-gray-600 space-y-1">
+                            <li><strong>Dados exibidos:</strong> Código da licença, produto, versão, datas de início e término de validade, status real, número de ativações ativas vs. permitidas, e (se existir) status e data da última solicitação de renovação.</li>
+                            <li><strong>Lista de ativações:</strong> Para cada ativação vinculada à licença: Hardware ID, data da ativação, IP de origem, status (ativa/inativa). Apenas licenças do cliente logado são exibidas (validação por <code>cliente_id_associado</code>).</li>
+                            <li><strong>Desativar ativação (liberar slot):</strong> Se a licença tiver <code>api_permite_reutilizacao_slot</code> (reutilização de slot habilitada), o cliente pode desativar uma ativação ativa por meio de um modal com confirmação e token CSRF. A ativação passa a <code>ativa = 0</code> e o contador <code>numero_ativacoes_realizadas</code> da licença é recalculado.</li>
+                            <li><strong>Solicitar renovação:</strong> Modal para enviar solicitação de renovação (mesmas regras de elegibilidade: expirada ou validade dentro do período configurado; tipo não vitalício). Inserção em <code>solicitacoesrenovacao</code> com status “Pendente”. Mensagem de sucesso ou erro e redirecionamento mantendo a página de detalhes.</li>
+                            <li><strong>Download do pacote:</strong> Link para o arquivo de instalação do produto, quando disponível.</li>
+                        </ul>
+
+                        <h4 class="font-bold text-gray-800 mt-4 mb-2">Meu Perfil (<code>portal/meu_perfil.php</code>)</h4>
+                        <ul class="list-disc ml-5 text-gray-600 space-y-1">
+                            <li><strong>Dados do contato (cliente):</strong> Nome do contato, e-mail e telefone (tabela <code>clientes</code>). Exibidos em seção/card; edição via modal “Atualizar dados”. Validação: nome obrigatório; e-mail opcional mas, se preenchido, deve ser válido. Após salvar, a sessão (<code>cliente_nome_cliente</code>, <code>cliente_email_cliente</code>) é atualizada.</li>
+                            <li><strong>Alteração de senha:</strong> Modal com “Senha atual”, “Nova senha” e “Confirmar nova senha”. Regras: todos os campos obrigatórios; nova senha com no mínimo 6 caracteres; confirmação deve coincidir; senha atual validada com <code>password_verify</code>. Hash atualizado na tabela <code>usuarios</code> com <code>password_hash</code> (PASSWORD_DEFAULT).</li>
+                            <li><strong>Dados somente leitura:</strong> Nome de usuário (login), nome fantasia da empresa (quando o cliente está vinculado a uma empresa) podem ser exibidos sem edição.</li>
+                        </ul>
+
+                        <h4 class="font-bold text-gray-800 mt-4 mb-2">Logout e auditoria</h4>
+                        <ul class="list-disc ml-5 text-gray-600 space-y-1">
+                            <li><strong>Logout:</strong> <code>portal/logout.php</code> encerra a sessão e redireciona para <code>portal/login.php</code>.</li>
+                            <li><strong>Auditoria do portal:</strong> A função <code>registrar_log_portal()</code> (em <code>includes/audit_log_helper.php</code>) registra ações do cliente no log de auditoria (ex.: solicitação de renovação, desativação de ativação, atualização de perfil, alteração de senha), com cliente, ação, entidade e detalhes adicionais quando aplicável.</li>
+                        </ul>
+
+                        <h4 class="font-bold text-gray-800 mt-4 mb-2">Resumo dos arquivos do portal</h4>
+                        <div class="overflow-x-auto mt-2">
+                            <table class="min-w-full border border-gray-300 text-sm">
+                                <thead class="bg-gray-100"><tr><th class="py-2 px-3 text-left font-semibold">Arquivo</th><th class="py-2 px-3 text-left font-semibold">Função</th></tr></thead>
+                                <tbody class="divide-y divide-gray-200">
+                                    <tr><td class="py-2 px-3"><code>portal/index.php</code></td><td class="py-2 px-3">Redireciona para <code>login.php</code></td></tr>
+                                    <tr><td class="py-2 px-3"><code>portal/login.php</code></td><td class="py-2 px-3">Tela de login (usuário/senha), validação e criação de sessão do cliente</td></tr>
+                                    <tr><td class="py-2 px-3"><code>portal/dashboard.php</code></td><td class="py-2 px-3">Dashboard com cards de estatísticas do cliente</td></tr>
+                                    <tr><td class="py-2 px-3"><code>portal/minhas_licencas.php</code></td><td class="py-2 px-3">Listagem de licenças com filtros, paginação, solicitar renovação e download de pacote</td></tr>
+                                    <tr><td class="py-2 px-3"><code>portal/licenca_detalhes.php</code></td><td class="py-2 px-3">Detalhes da licença, ativações, desativar HWID e solicitar renovação</td></tr>
+                                    <tr><td class="py-2 px-3"><code>portal/meu_perfil.php</code></td><td class="py-2 px-3">Perfil do contato (editar dados) e alterar senha</td></tr>
+                                    <tr><td class="py-2 px-3"><code>portal/logout.php</code></td><td class="py-2 px-3">Encerra sessão e redireciona para login</td></tr>
+                                    <tr><td class="py-2 px-3"><code>portal/includes/portal_header.php</code></td><td class="py-2 px-3">Controle de acesso, navbar, menu usuário e menu mobile</td></tr>
+                                    <tr><td class="py-2 px-3"><code>portal/includes/portal_footer.php</code></td><td class="py-2 px-3">Rodapé e fechamento do layout</td></tr>
+                                    <tr><td class="py-2 px-3"><code>portal/ajax_handlers/portal_licenca_details_handler.php</code></td><td class="py-2 px-3">Handler AJAX para detalhes da licença (ex.: dados para modal ou atualização parcial)</td></tr>
+                                </tbody>
+                            </table>
+                        </div>
+                    </div>
+
+                    <!-- API Endpoints -->
+                    <div class="bg-white p-6 rounded-lg border-l-4 border-indigo-600 shadow-sm">
+                        <h3 class="text-xl font-bold mb-2">6.8 API Endpoints (Integração)</h3>
+                        <p class="text-gray-700 mb-4">
+                            A API RESTful permite que as aplicações clientes validem e gerenciem suas licenças. As requisições devem ser feitas via POST (recomendado) ou GET.
+                        </p>
+                        
+                        <div class="space-y-6">
+                            <!-- Validate -->
+                            <div class="border border-gray-200 rounded-lg p-4 bg-gray-50">
+                                <div class="flex items-center justify-between mb-2">
+                                    <div class="flex items-center gap-2">
+                                        <span class="bg-green-600 text-white text-xs font-bold px-2 py-1 rounded">POST</span>
+                                        <code class="text-sm font-mono text-indigo-700 font-bold">/validate_license.php</code>
+                                    </div>
+                                    <span class="text-xs text-gray-500">Validação Core</span>
+                                </div>
+                                <p class="text-sm text-gray-700 mb-3">Valida a licença, verifica expiração, status do produto e vincula o Hardware ID (ativação) se houver slots disponíveis.</p>
+                                <div class="grid grid-cols-1 md:grid-cols-2 gap-4 text-xs font-mono">
+                                    <div class="bg-white p-3 border rounded">
+                                        <p class="font-bold text-gray-500 mb-1">Parâmetros (Body/Query):</p>
+                                        <ul class="list-disc ml-4 space-y-1 text-gray-700">
+                                            <li><span class="text-red-500">license_key</span> (string): Chave da licença.</li>
+                                            <li><span class="text-red-500">hardware_id</span> (string): ID único da máquina.</li>
+                                        </ul>
+                                    </div>
+                                    <div class="bg-white p-3 border rounded">
+                                        <p class="font-bold text-gray-500 mb-1">Resposta JSON (Exemplo):</p>
+                                        <pre class="text-gray-700 overflow-x-auto">{
+  "status": "success",
+  "license_status": "valid",
+  "data": {
+    "produto_nome": "App X",
+    "data_termino_validade": "2026-12-31"
+  }
+}</pre>
+                                    </div>
+                                </div>
+                                <div class="mt-3 text-xs text-gray-600">
+                                    <strong>Status Possíveis (license_status):</strong> 
+                                    <span class="bg-green-100 text-green-800 px-1 rounded">valid</span>, 
+                                    <span class="bg-red-100 text-red-800 px-1 rounded">expired</span>, 
+                                    <span class="bg-red-100 text-red-800 px-1 rounded">max_activations</span>, 
+                                    <span class="bg-red-100 text-red-800 px-1 rounded">revoked</span>, 
+                                    <span class="bg-yellow-100 text-yellow-800 px-1 rounded">not_found</span>
+                                </div>
+                            </div>
+
+                            <!-- Health Check -->
+                            <div class="border border-gray-200 rounded-lg p-4 bg-gray-50">
+                                <div class="flex items-center justify-between mb-2">
+                                    <div class="flex items-center gap-2">
+                                        <span class="bg-gray-600 text-white text-xs font-bold px-2 py-1 rounded">GET</span>
+                                        <code class="text-sm font-mono text-indigo-700 font-bold">/api/health.php</code>
+                                    </div>
+                                    <span class="text-xs text-gray-500">Monitoramento</span>
+                                </div>
+                                <p class="text-sm text-gray-700 mb-2">Verifica se o serviço e a conexão com o banco estão ativos. Não exige autenticação. Útil para load balancers e ferramentas de monitoramento.</p>
+                                <p class="text-xs text-gray-600"><strong>Resposta JSON:</strong> <code>status</code> (ok/error), <code>message</code>, <code>database</code> (connected/disconnected), <code>timestamp</code>, <code>version</code>. HTTP 200 quando ok, 503 em falha.</p>
+                            </div>
+
+                            <!-- Report Usage -->
+                            <div class="border border-gray-200 rounded-lg p-4 bg-gray-50">
+                                <div class="flex items-center justify-between mb-2">
+                                    <div class="flex items-center gap-2">
+                                        <span class="bg-green-600 text-white text-xs font-bold px-2 py-1 rounded">POST</span>
+                                        <code class="text-sm font-mono text-indigo-700 font-bold">/api/report_usage.php</code>
+                                    </div>
+                                    <span class="text-xs text-gray-500">Uso reportado</span>
+                                </div>
+                                <p class="text-sm text-gray-700 mb-2">Permite ao software cliente reportar número de usuários ativos e/ou incremento de processos (ex.: demo). Pode exigir API Key conforme configuração (<code>api_auth_helper</code>); sujeito a rate limit.</p>
+                                <p class="text-xs text-gray-600"><strong>Parâmetros (obrigatórios):</strong> <code>license_key</code>, <code>hardware_id</code>. <strong>Opcionais:</strong> <code>numero_usuarios_ativos</code>, <code>processos_incremento</code>. Atualiza a licença com os valores reportados.</p>
+                            </div>
+
+                            <!-- Heartbeat & Deactivate Summary -->
+                            <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+                                <div class="border border-gray-200 rounded-lg p-4 bg-gray-50">
+                                    <div class="flex items-center gap-2 mb-2">
+                                        <span class="bg-green-600 text-white text-xs font-bold px-2 py-1 rounded">POST</span>
+                                        <code class="text-sm font-mono text-indigo-700 font-bold">/heartbeat.php</code>
+                                    </div>
+                                    <p class="text-xs text-gray-700">Atualiza o timestamp de "última vista" da ativação. Usado para monitoramento online. Requer <code>license_key</code> e <code>hardware_id</code>.</p>
+                                </div>
+                                <div class="border border-gray-200 rounded-lg p-4 bg-gray-50">
+                                    <div class="flex items-center gap-2 mb-2">
+                                        <span class="bg-green-600 text-white text-xs font-bold px-2 py-1 rounded">POST</span>
+                                        <code class="text-sm font-mono text-indigo-700 font-bold">/deactivate_license.php</code>
+                                    </div>
+                                    <p class="text-xs text-gray-700">Remove a associação do Hardware ID com a licença, liberando o slot de ativação. Requer <code>license_key</code> e <code>hardware_id</code>.</p>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- Gestão de Renovações -->
+                    <div class="bg-white p-6 rounded-lg border-l-4 border-pink-500 shadow-sm">
+                        <h3 class="text-xl font-bold mb-2">6.9 Gestão de Renovações</h3>
+                        <p class="text-gray-700 mb-4">
+                            O processo de renovação permite estender a vida útil de uma licença de forma controlada. Este fluxo envolve interação direta entre o cliente e o administrador.
+                        </p>
+                        <ol class="list-decimal ml-5 text-gray-600 space-y-2">
+                            <li><strong>Solicitação:</strong> O cliente acessa o Portal, identifica uma licença expirada ou próxima do vencimento e clica em "Solicitar Renovação". O status da licença muda para "Renovação Pendente".</li>
+                            <li><strong>Análise:</strong> O administrador recebe um alerta no painel (badge de notificação). Ele verifica os dados contratuais ou de pagamento.</li>
+                            <li><strong>Aprovação:</strong> Ao aprovar, o administrador define a nova data de validade. O sistema atualiza a licença e remove a pendência.</li>
+                            <li><strong>Conclusão:</strong> Um e-mail é enviado automaticamente ao cliente confirmando a nova validade.</li>
+                        </ol>
+                    </div>
+
+                    <!-- Notificações -->
+                    <div class="bg-white p-6 rounded-lg border-l-4 border-teal-500 shadow-sm">
+                        <h3 class="text-xl font-bold mb-2">6.10 Sistema de Notificações</h3>
+                        <p class="text-gray-700 mb-4">
+                            O sistema executa verificações periódicas (via Cron Job ou gatilho externo) para garantir que os clientes sejam avisados antes da interrupção do serviço.
+                        </p>
+                        <ul class="list-disc ml-5 text-gray-600 space-y-2">
+                            <li><strong>Verificação Diária:</strong> O sistema consulta o banco de dados em busca de licenças que expiram em exatos <em>X</em> dias (configurável).</li>
+                            <li><strong>Envio de Alerta:</strong> Utilizando o PHPMailer e as configurações SMTP, um e-mail personalizado é enviado com instruções.</li>
+                            <li><strong>Log de Auditoria:</strong> O sistema registra o timestamp do último aviso enviado para evitar duplicidade.</li>
+                        </ul>
+                    </div>
+
+                    <!-- Diagrama de Fluxo Integrado -->
+                    <div class="bg-white p-6 rounded-lg border border-gray-200 shadow-sm mt-6">
+                        <h3 class="text-xl font-bold mb-4 text-gray-800">6.11 Fluxo Integrado: Renovação e Notificação</h3>
+                        <p class="mb-4 text-gray-600">O diagrama está organizado em <strong>duas camadas</strong>: atores e sistemas externos no topo; dentro do retângulo tracejado, o License Manager com as interfaces na primeira fila e o banco de dados abaixo. A legenda detalha cada passo.</p>
+                        <div class="mermaid">
+                            flowchart TB
+                                subgraph ext[" "]
+                                    direction LR
+                                    cliente["Cliente<br/>Usuário da Licença"]
+                                    admin["Administrador<br/>Gestor do Sistema"]
+                                    smtp["Servidor SMTP<br/>Envio de E-mails"]
+                                end
+
+                                subgraph lm["License Manager [ENTERPRISE]"]
+                                    direction TB
+                                    subgraph row1[" "]
+                                        direction LR
+                                        portal["Portal do Cliente<br/>Interface Web"]
+                                        painel["Painel Admin<br/>Interface de Gestão"]
+                                        servico["Serviço de Notificação<br/>Cron / Background"]
+                                    end
+                                    db["Banco de Dados<br/>MySQL"]
+                                end
+
+                                cliente -->|1. Solicita Renovação| portal
+                                portal -->|2. Registra| db
+                                admin -->|3. Visualiza Pendências| painel
+                                painel -->|4. Aprova / Atualiza| db
+                                painel -->|5. Confirmação| smtp
+                                servico -->|A. Verifica Expiração| db
+                                servico -->|B. Alerta Prévio| smtp
+                                smtp -->|6. Recebe E-mails| cliente
+                        </div>
+                        <p class="mt-2 text-xs text-gray-500">Use a legenda para interpretar os passos 1–6 e A–B.</p>
+                        <div class="mt-4 p-4 bg-gray-50 rounded-lg border border-gray-200 text-sm text-gray-700">
+                            <p class="font-semibold mb-2">Legenda dos fluxos:</p>
+                            <ul class="list-disc ml-5 space-y-1">
+                                <li><strong>Fluxo Renovação (1→2):</strong> O cliente solicita a renovação no Portal; o sistema grava a solicitação no banco.</li>
+                                <li><strong>Fluxo Administrador (3→4→5):</strong> O administrador visualiza pendências no Painel, aprova e atualiza a validade no banco; o sistema envia e-mail de confirmação via SMTP.</li>
+                                <li><strong>Fluxo Automático (A→B):</strong> O Serviço de Notificação (cron) consulta o banco para licenças que expiram em breve e envia alertas por e-mail ao cliente.</li>
+                                <li><strong>Entrega (6):</strong> O Cliente recebe os e-mails (confirmações de renovação e alertas de expiração) enviados pelo Servidor SMTP.</li>
+                            </ul>
+                        </div>
+                    </div>
+
+                    <!-- Dashboard do Administrador -->
+                    <div id="dashboard" class="bg-white p-6 rounded-lg border-l-4 border-cyan-600 shadow-sm mt-6">
+                        <h3 class="text-xl font-bold mb-2">6.12 Dashboard do Administrador</h3>
+                        <p class="text-gray-700 mb-4">
+                            O painel principal exibe indicadores em tempo real e atalhos para as áreas mais usadas. Os cards são clicáveis e redirecionam para as listagens já filtradas.
+                        </p>
+                        <ul class="list-disc ml-5 text-gray-600 space-y-1">
+                            <li><strong>Cards principais:</strong> Total de produtos cadastrados (ativos), total de clientes, total de licenças geradas.</li>
+                            <li><strong>Cards de licenças:</strong> Solicitações de renovação pendentes (Pendente + Em Análise); licenças expirando nos próximos X dias (configurável em Configurações); licenças expiradas; licenças bloqueadas; licenças desativadas. Cada card leva à tela de Licenças ou Solicitações com o filtro correspondente.</li>
+                            <li><strong>Últimos 5 logs da API:</strong> Listagem resumida das requisições mais recentes à API (tabela <code>apilogs</code>), com data/hora formatada, para monitoramento rápido.</li>
+                            <li><strong>Gráfico:</strong> Licenças criadas nos últimos 7 dias (por dia), para visualizar a tendência de emissão.</li>
+                        </ul>
+                    </div>
+
+                    <!-- Relatório por Cliente (detalhado) -->
+                    <div id="relatorio-cliente" class="bg-white p-6 rounded-lg border-l-4 border-emerald-600 shadow-sm mt-6">
+                        <h3 class="text-xl font-bold mb-2">6.13 Relatório por Cliente (detalhado)</h3>
+                        <p class="text-gray-700 mb-2">
+                            Tela <strong>Relatório por cliente</strong> (<code>admin/relatorio_cliente_licencas_valores.php</code>) lista produto(s), licença(s) e valores por cliente, com valor de referência (precificação), preços de módulos, impostos/encargos e manutenção/suporte aplicados.
+                        </p>
+                        <ul class="list-disc ml-5 text-gray-600 space-y-1">
+                            <li><strong>Filtros:</strong> Cliente (dropdown), Produto (dropdown), Status da licença (Pendente Ativação, Ativa, Expirada, Cancelada, Renovada, Desativada, Bloqueada), Validade até (de) e Validade até (até) — intervalos por data de término da validade.</li>
+                            <li><strong>Paginação:</strong> 10, 25, 50 ou 100 registros por página. Total de páginas calculado com <code>COUNT(*)</code> e consulta principal com <code>LIMIT</code>/<code>OFFSET</code> para evitar sobrecarga com muitos registros.</li>
+                            <li><strong>Grid única:</strong> Colunas incluem Cliente (nome e nome fantasia da empresa), Produto, Versão, Código da licença, Data início/término validade, Status, Valor de referência, Valor módulos, Impostos, Manutenção/suporte (regras comerciais), Total e Moeda. Links de paginação preservam todos os filtros e o valor de registros por página.</li>
+                            <li><strong>Valores:</strong> Valor de referência vem da precificação (produto + tipo de licença); valor dos módulos da licença é somado pela tabela de preços de módulo por produto; impostos e regras comerciais são aplicados sobre a base conforme cadastro em Impostos e encargos e Manutenção e suporte.</li>
+                        </ul>
+                    </div>
+
+                    <!-- Conexão com o banco e ambiente -->
+                    <div id="conexao-ambiente" class="bg-white p-6 rounded-lg border-l-4 border-slate-600 shadow-sm mt-6">
+                        <h3 class="text-xl font-bold mb-2">6.14 Conexão com o Banco e Ambiente</h3>
+                        <p class="text-gray-700 mb-2">
+                            A conexão é feita em <code>includes/db_connection.php</code>, usando variáveis de ambiente carregadas por <code>includes/env_loader.php</code> (arquivo <code>.env</code> na raiz ou <code>getenv()</code>).
+                        </p>
+                        <ul class="list-disc ml-5 text-gray-600 space-y-1">
+                            <li><strong>Variáveis:</strong> <code>DB_HOST</code>, <code>DB_NAME</code>, <code>DB_USER</code>, <code>DB_PASS</code>, <code>DB_PORT</code>, <code>DB_CHARSET</code>. Opcional: <code>APP_ENV</code> (valores <code>development</code> ou <code>production</code>).</li>
+                            <li><strong>Produção (<code>APP_ENV</code> ≠ development):</strong> Em falha de conexão, é exibida apenas uma mensagem genérica; host, porta, banco e usuário não são mostrados. Detalhes técnicos são registrados no log do servidor.</li>
+                            <li><strong>Desenvolvimento (<code>APP_ENV=development</code>):</strong> A página de erro exibe a configuração em uso (host, porta, banco, usuário), o detalhe da exceção PDO e dicas: conferir senha em <code>DB_PASS</code>, whitelist de IP em banco remoto/DBAAS, uso de <code>.env.example</code> para criar <code>.env</code>, e que em ambiente local o usuário <code>root</code> costuma ter senha vazia.</li>
+                            <li><strong>Convenção de tabelas:</strong> O sistema utiliza nomes de tabelas em <strong>minúsculas</strong> (<code>apilogs</code>, <code>clientes</code>, <code>licencas</code>, <code>produtos</code>, <code>usuarios</code>, <code>empresas</code>, <code>ativacoes</code>, <code>configuracoes</code>, <code>solicitacoesrenovacao</code>, <code>adminauditlogs</code>, etc.) para compatibilidade com MySQL/MariaDB em servidores Linux ou DBAAS onde os nomes de tabelas podem ser case-sensitive.</li>
+                        </ul>
+                    </div>
+
+                    <!-- POC License Client -->
+                    <div id="poc-license-client" class="bg-white p-6 rounded-lg border-l-4 border-violet-600 shadow-sm mt-6">
+                        <h3 class="text-xl font-bold mb-2">6.15 POC License Client (aplicação de teste)</h3>
+                        <p class="text-gray-700 mb-2">
+                            Aplicação desktop de prova de conceito (WinForms, .NET Framework) para testar a integração com a API de licenciamento. Localização: <code>POC_LicenseClient/</code>.
+                        </p>
+                        <ul class="list-disc ml-5 text-gray-600 space-y-1">
+                            <li><strong>Resposta da API (JSON):</strong> A área "Resposta da API" exibe o JSON retornado com <strong>tema escuro</strong> e <strong>coloração de sintaxe</strong> (chaves/propriedades, strings, números, literais <code>true</code>/<code>false</code>/<code>null</code>), no estilo de editores de código, para melhor leitura.</li>
+                            <li><strong>Hardware ID (segurança):</strong> O identificador de hardware segue o formato <strong>HostName_Hash</strong> (ex.: <code>DESKTOP_4a1b2c3d...</code>). O hash é obtido por <strong>SHA256</strong> da concatenação de: <em>ProcessorId</em> (WMI), <em>SerialNumber da placa-mãe</em> (WMI) e <em>SerialNumber do disco</em> (WMI). O <strong>MAC Address não é utilizado</strong>, para reduzir riscos de spoofing. Recomenda-se que as aplicações clientes utilizem essa mesma estratégia para maior resiliência à clonagem.</li>
+                        </ul>
+                    </div>
+                </div>
+            </section>
+
+            <!-- Menu do Painel -->
+            <section id="menu-painel" class="mb-12">
+                <h2 class="text-2xl font-bold text-gray-800">Menu do Painel Administrativo</h2>
+                <p class="mb-4">Estrutura do menu lateral da área admin (sidebar), na ordem de exibição.</p>
+                <div class="overflow-x-auto">
+                    <table class="min-w-full bg-white border border-gray-300 rounded-lg">
+                        <thead class="bg-gray-100">
+                            <tr>
+                                <th class="py-3 px-4 text-left font-semibold text-gray-700">Item</th>
+                                <th class="py-3 px-4 text-left font-semibold text-gray-700">Arquivo / Destino</th>
+                            </tr>
+                        </thead>
+                        <tbody class="divide-y divide-gray-200">
+                            <tr><td class="py-3 px-4">Dashboard</td><td class="py-3 px-4"><code>admin/dashboard.php</code></td></tr>
+                            <tr><td class="py-3 px-4">Produtos</td><td class="py-3 px-4"><code>admin/produtos.php</code></td></tr>
+                            <tr><td class="py-3 px-4">Módulos</td><td class="py-3 px-4"><code>admin/modulos.php</code></td></tr>
+                            <tr><td class="py-3 px-4">Licenças</td><td class="py-3 px-4"><code>admin/licencas.php</code></td></tr>
+                            <tr><td class="py-3 px-4">Clientes</td><td class="py-3 px-4"><code>admin/clientes.php</code></td></tr>
+                            <tr><td class="py-3 px-4">Solic. Renovação</td><td class="py-3 px-4"><code>admin/solicitacoes_renovacao.php</code></td></tr>
+                            <tr><td class="py-3 px-4">Empresas</td><td class="py-3 px-4"><code>admin/empresas.php</code></td></tr>
+                            <tr><td class="py-3 px-4">Notificações</td><td class="py-3 px-4"><code>admin/notificacoes.php</code></td></tr>
+                            <tr><td class="py-3 px-4">Usuários</td><td class="py-3 px-4"><code>admin/usuarios.php</code></td></tr>
+                            <tr><td class="py-3 px-4">Logs da API</td><td class="py-3 px-4"><code>admin/api_logs.php</code></td></tr>
+                            <tr><td class="py-3 px-4">Logs de Auditoria</td><td class="py-3 px-4"><code>admin/admin_audit_logs.php</code></td></tr>
+                            <tr><td class="py-3 px-4">Precificação</td><td class="py-3 px-4"><code>admin/precificacao.php</code></td></tr>
+                            <tr><td class="py-3 px-4">Impostos e encargos</td><td class="py-3 px-4"><code>admin/impostos_encargos.php</code></td></tr>
+                            <tr><td class="py-3 px-4">Manutenção e suporte</td><td class="py-3 px-4"><code>admin/regras_comerciais.php</code></td></tr>
+                            <tr><td class="py-3 px-4">Relatório por cliente</td><td class="py-3 px-4"><code>admin/relatorio_cliente_licencas_valores.php</code></td></tr>
+                            <tr><td class="py-3 px-4">Configurações</td><td class="py-3 px-4"><code>admin/configuracoes.php</code></td></tr>
+                            <tr><td class="py-3 px-4">Meu Perfil</td><td class="py-3 px-4"><code>admin/meu_perfil.php</code></td></tr>
+                            <tr><td class="py-3 px-4">Sair</td><td class="py-3 px-4"><code>admin/logout.php</code></td></tr>
+                        </tbody>
+                    </table>
+                </div>
+            </section>
+
+            <!-- Instalação -->
+            <section id="instalacao" class="mb-12">
+                <h2 class="text-2xl font-bold text-gray-800">7. Guia de Instalação e Configuração</h2>
+                
+                <div class="bg-gray-800 text-gray-200 p-6 rounded-lg font-mono text-sm">
+                    <h4 class="text-white font-bold mb-2 text-lg">Pré-requisitos</h4>
+                    <ul class="list-disc ml-5 mb-4">
+                        <li>Servidor Web (Apache/Nginx)</li>
+                        <li>PHP 7.4 ou superior (Extensões: PDO, OpenSSL, Mbstring)</li>
+                        <li>MySQL 5.7 ou superior</li>
+                        <li>Composer (para dependências como PHPMailer)</li>
+                    </ul>
+
+                    <h4 class="text-white font-bold mb-2 text-lg">Passo a Passo</h4>
+                    <ol class="list-decimal ml-5 space-y-2">
+                        <li>
+                            <strong>Banco de Dados:</strong> Importe o script SQL inicial (estrutura das tabelas em <strong>minúsculas</strong>: <code>usuarios</code>, <code>licencas</code>, <code>produtos</code>, <code>clientes</code>, <code>apilogs</code>, <code>ativacoes</code>, <code>configuracoes</code>, <code>empresas</code>, <code>solicitacoesrenovacao</code>, <code>adminauditlogs</code>, etc.). Em ambientes Linux/DBAAS, nomes em maiúsculas podem causar erro "table not found".
+                        </li>
+                        <li>
+                            <strong>Conexão:</strong> Configure o arquivo <code>.env</code> na raiz (copie de <code>.env.example</code>) com <code>DB_HOST</code>, <code>DB_NAME</code>, <code>DB_USER</code>, <code>DB_PASS</code>, <code>DB_PORT</code> (opcional, padrão 3306), <code>DB_CHARSET</code> (opcional, padrão utf8mb4). Para exibir mensagens detalhadas em caso de erro de conexão (desenvolvimento), defina <code>APP_ENV=development</code>.
+                        </li>
+                        <li>
+                            <strong>Migrations (opcionais):</strong> Para tipos de licença, módulos, precificação e licenciamento comercial, execute na ordem:
+                            <div class="bg-black p-2 mt-1 rounded text-cyan-400 text-xs">
+                                php db/run_migration_modelos_licenca.php<br>
+                                php db/run_migration_precificacao.php<br>
+                                php db/run_migration_licenciamento_comercial.php
+                            </div>
+                        </li>
+                        <li>
+                            <strong>Permissões:</strong> Garanta permissão de escrita na pasta de uploads:
+                            <div class="bg-black p-2 mt-1 rounded text-yellow-400">
+                                chmod -R 775 uploads/
+                            </div>
+                        </li>
+                        <li>
+                            <strong>Dependências:</strong> Na raiz do projeto: <code class="text-blue-400">composer install</code>
+                        </li>
+                        <li>
+                            <strong>Acesso Inicial:</strong> Acesse <code>/admin/login.php</code>. Se não houver usuário, insira um no banco com senha hash via <code>password_hash()</code>.
+                        </li>
+                        <li>
+                            <strong>Restauração de backup:</strong> Ao importar um dump SQL completo (ex.: <code>db/20260311_full_backup.sql</code>), em servidores <strong>MySQL 5.7</strong> ou <strong>MariaDB</strong> utilize collation <strong>utf8mb4_unicode_ci</strong> (a collation <code>utf8mb4_0900_ai_ci</code> é específica do MySQL 8.0). Verifique também que o comando <code>USE</code> referencia o mesmo nome do banco criado no <code>CREATE DATABASE</code>.
+                        </li>
+                    </ol>
+                    <p class="mt-4 text-gray-300 text-sm">Documentação adicional: <code>README.MD</code>, <code>docs/PRECIFICACAO.md</code>, <code>docs/LICENCIAMENTO_COMERCIAL.md</code>, <code>docs/MELHORIAS_MODELOS_LICENCA.md</code>.</p>
+                </div>
+            </section>
+
+            <footer class="mt-20 pt-6 border-t border-gray-300 text-center text-gray-500 text-sm">
+                &copy; 2025 X2X License Manager. Documentação gerada para uso interno.
+            </footer>
+        </main>
+    </div>
+
+    <script>
+        // Script simples para destacar o link ativo na sidebar (opcional)
+        const sections = document.querySelectorAll("section");
+        const navLi = document.querySelectorAll("nav a");
+        window.onscroll = () => {
+            var current = "";
+            sections.forEach((section) => {
+                const sectionTop = section.offsetTop;
+                if (pageYOffset >= sectionTop - 60) {
+                    current = section.getAttribute("id");
+                }
+            });
+            navLi.forEach((a) => {
+                a.classList.remove("bg-gray-800");
+                if (a.getAttribute("href").includes(current)) {
+                    a.classList.add("bg-gray-800");
+                }
+            });
+        };
+    </script>
+</body>
+</html>
